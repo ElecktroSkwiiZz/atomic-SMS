@@ -30,5 +30,5 @@ android {
 }
 dependencies {
     implementation("androidx.core:core:1.15.0")
-    implementation("org.fossify:mmslib:1.0.0")
+    implementation("org.fossify:mmslib:1.0.1")
 }

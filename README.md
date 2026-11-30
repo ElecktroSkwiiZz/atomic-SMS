@@ -12,7 +12,7 @@ Version 0.1.0-alpha. Android 10+; independent application ID com.jbatomic.sms. E
 
 ## Build
 Java 17, Gradle 8.9, Android SDK 35. `gradle :app:assembleDebug :app:lintDebug`.
-Run the manual GitHub Actions workflow once the four ANDROID_KEYSTORE_* / ANDROID_KEY_* secrets and ANDROID_CERT_SHA256 variable are configured. No automatic builds or releases. No publication until manual action.
+Run the manual GitHub Actions workflow once the four ANDROID_KEYSTORE_* / ANDROID_KEY_* secrets and ANDROID_CERT_SHA256 variable are configured. A push changing app/build.gradle.kts or the release workflow on main triggers a signed prerelease; manual dispatch is also available. Existing release tags are skipped.
   
 ## Device test checklist
 Keep previous messaging app installed. Disable its RCS before switching. Test receiving and sending SMS (including multipart, no-service error, screen locked), both SIMs and eSIM, muted notifications, MMS photo send/receive, historical messages, export/import duplicates and signed upgrade. Restore previous default messaging app if any issue occurs.
