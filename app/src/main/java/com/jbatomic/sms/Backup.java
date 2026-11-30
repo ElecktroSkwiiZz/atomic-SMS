@@ -16,10 +16,10 @@ final class Backup {
             s.endTag(null,"smses");s.endDocument();s.flush();
         }return n;
     }
-    static String key(String a,String b,String d,String t){return a+"\u0000"+b+"\u0000"+d+"\u0000"+t;}
+    static String key(String a,String b,String d,String t){return a.length()+":"+a+b.length()+":"+b+d.length()+":"+d+t;}
     static int importSms(Context c,Uri u)throws Exception{
         if(!Messages.role(c))throw new SecurityException("Default SMS role required");
-        byte[] raw;try(InputStream in=c.getContentResolver().openInputStream(u)){if(in==null)throw new IOException();raw=in.readNBytes(MAX_BYTES+1);}
+        byte[] raw;try(InputStream in=c.getContentResolver().openInputStream(u)){if(in==null)throw new IOException();raw=BoundedInput.read(in,MAX_BYTES+1);}
         if(raw.length>MAX_BYTES)throw new IOException("Backup too large");
         XmlPullParser p=Xml.newPullParser();p.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL,false);p.setInput(new ByteArrayInputStream(raw),"UTF-8");
         List<ContentValues> rows=new ArrayList<>();boolean root=false;

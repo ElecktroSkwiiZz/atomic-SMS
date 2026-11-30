@@ -50,6 +50,9 @@ jobs:
         if: steps.version.outputs.skip == 'false'
         with:
           gradle-version: '8.9'
+      - name: Core tests
+        if: steps.version.outputs.skip == 'false'
+        run: bash scripts/test-core.sh
       - name: Build signed APK and lint
         if: steps.version.outputs.skip == 'false'
         env:

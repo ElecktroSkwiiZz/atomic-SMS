@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+javac -d "$tmp" app/src/main/java/com/jbatomic/sms/BoundedInput.java tests/BoundedInputTest.java
+java -cp "$tmp" com.jbatomic.sms.BoundedInputTest

@@ -19,13 +19,15 @@ final class Messages {
         boolean outgoing(){return type!=1;}
         String key(){return normalized(address)+"|"+sub;}
     }
-    static String normalized(String a){if(a==null)return "";String n=PhoneNumberUtils.normalizeNumber(a);return n.isEmpty()?a.trim().toLowerCase(Locale.ROOT):n;}
-    static boolean role(Context c){return c.getPackageName().equals(Telephony.Sms.getDefaultSmsPackage(c));}
+    static String normalized(String a){if(a==null)return "";if(!a.matches("[+0-9 ()-]+"))return a.trim().toLowerCase(Locale.ROOT);String n=PhoneNumberUtils.normalizeNumber(a);return n.isEmpty()?a.trim():n;}
+    static boolean role(Context c){return c.getSystemService(android.app.role.RoleManager.class).isRoleHeld(android.app.role.RoleManager.ROLE_SMS);}
     static int sub(Intent i){return i.getIntExtra(SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX,i.getIntExtra("subscription",-1));}
     static String str(Cursor c,String col){int i=c.getColumnIndex(col);return i<0||c.isNull(i)?"":c.getString(i);}
     static int integer(Cursor c,String col,int fallback){int i=c.getColumnIndex(col);return i<0||c.isNull(i)?fallback:c.getInt(i);}
     static long number(Cursor c,String col){int i=c.getColumnIndex(col);return i<0?0:c.getLong(i);}
+    @android.annotation.SuppressLint("MissingPermission")
     static List<SubscriptionInfo> sims(Context c){
+        if(c.checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return Collections.emptyList();
         try{List<SubscriptionInfo> s=c.getSystemService(SubscriptionManager.class).getActiveSubscriptionInfoList();return s==null?Collections.emptyList():s;}catch(RuntimeException e){return Collections.emptyList();}
     }
     static String simLabel(Context c,int id){
@@ -51,7 +53,7 @@ final class Messages {
                 try(Cursor p=c.getContentResolver().query(Uri.parse("content://mms/"+m.id+"/part"),null,null,null,null)){
                     if(p!=null)while(p.moveToNext()){
                         String mime=str(p,"ct");Uri part=Uri.parse("content://mms/part/"+number(p,"_id"));
-                        if("text/plain".equals(mime)){String t=str(p,"text");if(t.isEmpty()){try(java.io.InputStream in=c.getContentResolver().openInputStream(part)){if(in!=null)t=new String(in.readNBytes(65536),java.nio.charset.StandardCharsets.UTF_8);}catch(Exception e){}}m.body+=(m.body.isEmpty()?"":"\n")+t;}
+                        if("text/plain".equals(mime)){String t=str(p,"text");if(t.isEmpty()){try(java.io.InputStream in=c.getContentResolver().openInputStream(part)){if(in!=null)t=new String(BoundedInput.read(in,65536),java.nio.charset.StandardCharsets.UTF_8);}catch(Exception e){}}m.body+=(m.body.isEmpty()?"":"\n")+t;}
                         else if(!"application/smil".equals(mime))m.parts.add(part);
                     }
                 }catch(RuntimeException e){}
@@ -68,8 +70,9 @@ final class Messages {
     }
     static boolean muted(Context c,String a){return c.getSharedPreferences("mute",0).getBoolean(normalized(a),false);}
     static void mute(Context c,String a,boolean v){c.getSharedPreferences("mute",0).edit().putBoolean(normalized(a),v).apply();}
+    @android.annotation.SuppressLint("MissingPermission")
     static void notifyIncoming(Context c,String a,String body,int sub){
-        if(muted(c,a))return;
+        if(muted(c,a)||(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED))return;
         NotificationManager n=c.getSystemService(NotificationManager.class);
         n.createNotificationChannel(new NotificationChannel("messages",Ui.t("Messages entrants","Incoming messages"),NotificationManager.IMPORTANCE_HIGH));
         Intent i=new Intent(c,MainActivity.class).setAction("open.thread").setData(Uri.parse("atomic-sms://thread/"+Uri.encode(a)+"/"+sub)).putExtra("address",a).putExtra("sub",sub);
@@ -77,8 +80,9 @@ final class Messages {
         Notification publicNote=new Notification.Builder(c,"messages").setSmallIcon(R.drawable.ic_message_notification).setContentTitle("ATOMIC SMS").setContentText(Ui.t("Nouveau message","New message")).build();
         try{n.notify((normalized(a)+"|"+sub).hashCode(),new Notification.Builder(c,"messages").setSmallIcon(R.drawable.ic_message_notification).setContentTitle(name(c,a)).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicNote).setContentIntent(p).setAutoCancel(true).build());}catch(SecurityException e){}
     }
+    @android.annotation.SuppressLint("MissingPermission")
     static void send(Context c,String address,String body,int sub) throws Exception{
-        if(!role(c))throw new SecurityException("Default SMS role required");
+        if(!role(c)||c.checkSelfPermission(android.Manifest.permission.SEND_SMS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)throw new SecurityException("Default SMS role and SEND_SMS required");
         if(!SubscriptionManager.isValidSubscriptionId(sub))throw new IllegalArgumentException("Select a SIM");
         SmsManager mgr=c.getSystemService(SmsManager.class);
         mgr=Build.VERSION.SDK_INT>=31?mgr.createForSubscriptionId(sub):SmsManager.getSmsManagerForSubscriptionId(sub);
