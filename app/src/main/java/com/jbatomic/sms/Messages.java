@@ -13,7 +13,7 @@ final class Messages {
     static final Uri SMS=Telephony.Sms.CONTENT_URI, MMS=Telephony.Mms.CONTENT_URI;
     static final int ALL=-2, UNKNOWN=-1;
     static final class Item {
-        long id,date; int sub,type; String address,body; boolean mms,read;
+        long id,date; int sub,type; String address,body,name="",line=""; boolean mms,read;
         final List<Uri> parts=new ArrayList<>();
         Uri uri(){return ContentUris.withAppendedId(mms?MMS:SMS,id);}
         boolean outgoing(){return type!=1;}
@@ -43,10 +43,10 @@ final class Messages {
     }
     static List<Item> load(Context c){
         List<Item> list=new ArrayList<>();
-        try(Cursor x=c.getContentResolver().query(SMS,null,null,null,"date DESC")){
-            if(x!=null)while(x.moveToNext()){Item m=new Item();m.id=number(x,"_id");m.date=number(x,"date");m.sub=integer(x,"sub_id",-1);m.type=integer(x,"type",1);m.address=str(x,"address");m.body=str(x,"body");m.read=integer(x,"read",1)!=0;list.add(m);}
+        try(Cursor x=queryHistory(c,SMS,new String[]{"_id","date","sub_id","type","address","body","read"},new String[]{"_id","date","type","address","body","read"})){
+            if(x==null)throw new IllegalStateException("SMS query returned null");while(x.moveToNext()){Item m=new Item();m.id=number(x,"_id");m.date=number(x,"date");m.sub=integer(x,"sub_id",-1);m.type=integer(x,"type",1);m.address=str(x,"address");m.body=str(x,"body");m.read=integer(x,"read",1)!=0;list.add(m);}
         }
-        try(Cursor x=c.getContentResolver().query(MMS,null,null,null,"date DESC")){
+        try(Cursor x=queryHistory(c,MMS,new String[]{"_id","date","sub_id","msg_box","m_type","read","sub"},new String[]{"_id","date","msg_box","m_type","read","sub"})){
             if(x!=null)while(x.moveToNext()){
                 int msg=integer(x,"m_type",0);if(msg!=128&&msg!=130&&msg!=132)continue;
                 Item m=new Item();m.mms=true;m.id=number(x,"_id");m.date=number(x,"date")*1000;m.sub=integer(x,"sub_id",-1);m.type=integer(x,"msg_box",1);m.read=integer(x,"read",1)!=0;m.address=address(c,m.id,m.type);m.body=str(x,"sub");
@@ -60,7 +60,10 @@ final class Messages {
                 if(m.body.isEmpty())m.body=msg==130?Ui.t("MMS à télécharger","MMS pending download"):Ui.t("Pièce jointe MMS","MMS attachment");list.add(m);
             }
         }catch(RuntimeException e){}
-        list.sort((a,b)->Long.compare(b.date,a.date));return list;
+        Map<String,String> names=new HashMap<>();Map<Integer,String> lines=new HashMap<>();for(Item item:list){item.name=names.computeIfAbsent(item.address,k->name(c,k));item.line=lines.computeIfAbsent(item.sub,k->simLabel(c,k));}list.sort((a,b)->Long.compare(b.date,a.date));return list;
+    }
+    private static Cursor queryHistory(Context c,Uri uri,String[] full,String[] fallback){
+        try{return c.getContentResolver().query(uri,full,null,null,"date DESC");}catch(IllegalArgumentException e){return c.getContentResolver().query(uri,fallback,null,null,"date DESC");}
     }
     static String name(Context c,String address){
         if(address==null||address.isEmpty())return "?";
