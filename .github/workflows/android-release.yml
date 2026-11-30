@@ -1,0 +1,88 @@
+name: Android signed alpha
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: atomic-sms-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check signing and version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CERT: ${{ vars.ANDROID_CERT_SHA256 }}
+          KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [[ "$CERT" =~ ^[a-f0-9]{64}$ && -n "$KEY" && -n "$STORE_PASS" && -n "$ALIAS" && -n "$KEY_PASS" ]]
+          code=$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+)$/\1/p' app/build.gradle.kts)
+          name=$(sed -nE 's/^[[:space:]]*versionName = "([0-9A-Za-z.-]+)"$/\1/p' app/build.gradle.kts)
+          [[ "$code" =~ ^[1-9][0-9]*$ && -n "$name" ]]
+          tag="sms-v$code"
+          if gh release view "$tag" >/dev/null 2>&1 || git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+            echo "Version exists; skipping duplicate build."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        if: steps.version.outputs.skip == 'false'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.version.outputs.skip == 'false'
+        with:
+          gradle-version: '8.9'
+      - name: Build signed APK and lint
+        if: steps.version.outputs.skip == 'false'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/atomic-sms.jks"
+          trap 'rm -f "$ANDROID_KEYSTORE_PATH"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+          unset ANDROID_KEYSTORE_BASE64
+          gradle --no-daemon :app:assembleRelease :app:lintRelease
+      - name: Verify APK certificate and checksum
+        if: steps.version.outputs.skip == 'false'
+        env:
+          EXPECTED: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          cp app/build/outputs/apk/release/app-release.apk atomic-sms.apk
+          "$signer" verify --verbose --print-certs atomic-sms.apk | tee verify.txt
+          grep -Fx "Number of signers: 1" verify.txt
+          actual=$(sed -nE 's/^(Signer #1|V[123](\.[0-9]+)? Signer( #[0-9]+)?):? certificate SHA-256 digest: ([[:xdigit:]]{64})$/\4/p' verify.txt | tr '[:upper:]' '[:lower:]' | sort -u)
+          [[ "$actual" == "$EXPECTED" ]]
+          sha256sum atomic-sms.apk > atomic-sms.apk.sha256
+      - name: Publish signed experimental release
+        if: steps.version.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.name }}
+        run: gh release create "$TAG" atomic-sms.apk atomic-sms.apk.sha256 --target "$GITHUB_SHA" --title "ATOMIC SMS $VERSION" --notes "Experimental alpha. Keep your previous SMS app available; test SMS/MMS and both SIMs before daily use. RCS unavailable." --prerelease

@@ -1,1 +1,18 @@
-# atomic-SMS
+# ATOMIC SMS — JB Atomic Industries
+
+Version 0.1.0-alpha. Android 10+; independent application ID com.jbatomic.sms. Experimental, not yet validated on real carriers. Do not rely on this as your sole messaging app until device testing succeeds.
+
+- Shared Android SMS/MMS history, conversations grouped by address and subscription; SIM/eSIM selection and old/unknown SIM filter.
+- SMS sending/receiving, multipart status, contact names, muted senders and private lock-screen notifications.
+- Experimental MMS image sending/receiving via Fossify mmslib (Apache-2.0); individual recipients only. Carrier compatibility, attachments, receipt notifications and failures need device testing.
+- SMS-only XML import/export (compatible basic SMS Backup & Restore fields). No deletion of existing messages. Imports deduplicate by address/body/date/type and deliberately leave subscription unknown. XML is unencrypted; store securely. MMS backup, RCS history and group MMS not yet supported.
+- RCS toggle disabled: no available unrestricted Google RCS transport. Android API 37 transport hook does not itself provide RCS connectivity.
+- UI components and palette reused from ATOMIC Phone. French and English.
+- Signed update checker validates certificate, version, package and available digest. Signature fingerprint embedded in signed build. No token in the APK.
+
+## Build
+Java 17, Gradle 8.9, Android SDK 35. `gradle :app:assembleDebug :app:lintDebug`.
+Run the manual GitHub Actions workflow once the four ANDROID_KEYSTORE_* / ANDROID_KEY_* secrets and ANDROID_CERT_SHA256 variable are configured. No automatic builds or releases. No publication until manual action.
+  
+## Device test checklist
+Keep previous messaging app installed. Disable its RCS before switching. Test receiving and sending SMS (including multipart, no-service error, screen locked), both SIMs and eSIM, muted notifications, MMS photo send/receive, historical messages, export/import duplicates and signed upgrade. Restore previous default messaging app if any issue occurs.

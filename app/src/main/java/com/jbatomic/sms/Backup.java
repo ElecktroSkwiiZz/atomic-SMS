@@ -1,0 +1,46 @@
+package com.jbatomic.sms;
+import android.content.*;
+import android.database.Cursor;
+import android.net.Uri;
+import android.util.Xml;
+import org.xmlpull.v1.*;
+import java.io.*;
+import java.util.*;
+final class Backup {
+    private static final int MAX_BYTES=64*1024*1024, MAX_ROWS=200000;
+    static int exportSms(Context c,Uri u)throws Exception{
+        int n=0;try(OutputStream out=c.getContentResolver().openOutputStream(u,"wt");Cursor x=c.getContentResolver().query(Messages.SMS,null,null,null,"date ASC")){
+            if(out==null||x==null)throw new IOException("Storage unavailable");
+            XmlSerializer s=Xml.newSerializer();s.setOutput(out,"UTF-8");s.startDocument("UTF-8",true);s.startTag(null,"smses");s.attribute(null,"count",String.valueOf(x.getCount()));
+            while(x.moveToNext()){s.startTag(null,"sms");for(String col:new String[]{"address","body","date","date_sent","type","read","status","sub_id"})s.attribute(null,col,Messages.str(x,col));s.endTag(null,"sms");n++;}
+            s.endTag(null,"smses");s.endDocument();s.flush();
+        }return n;
+    }
+    static String key(String a,String b,String d,String t){return a+"\u0000"+b+"\u0000"+d+"\u0000"+t;}
+    static int importSms(Context c,Uri u)throws Exception{
+        if(!Messages.role(c))throw new SecurityException("Default SMS role required");
+        byte[] raw;try(InputStream in=c.getContentResolver().openInputStream(u)){if(in==null)throw new IOException();raw=in.readNBytes(MAX_BYTES+1);}
+        if(raw.length>MAX_BYTES)throw new IOException("Backup too large");
+        XmlPullParser p=Xml.newPullParser();p.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL,false);p.setInput(new ByteArrayInputStream(raw),"UTF-8");
+        List<ContentValues> rows=new ArrayList<>();boolean root=false;
+        for(int event=p.getEventType();event!=XmlPullParser.END_DOCUMENT;event=p.nextToken()){
+            if(event==XmlPullParser.DOCDECL)throw new IOException("DOCTYPE not permitted");
+            if(event!=XmlPullParser.START_TAG)continue;
+            if(p.getDepth()==1){if(!"smses".equals(p.getName()))throw new IOException("Unsupported backup");root=true;}
+            if(p.getDepth()!=2||!"sms".equals(p.getName()))continue;
+            if(rows.size()>=MAX_ROWS)throw new IOException("Too many messages");
+            String a=p.getAttributeValue(null,"address"),b=p.getAttributeValue(null,"body"),d=p.getAttributeValue(null,"date"),t=p.getAttributeValue(null,"type");
+            if(a==null||b==null||d==null||t==null)throw new IOException("Invalid SMS");
+            long date=Long.parseLong(d);int type=Integer.parseInt(t);if(date<0||type<1||type>6)throw new IOException("Invalid SMS type/date");
+            ContentValues v=new ContentValues();v.put("address",a);v.put("body",b);v.put("date",date);v.put("type",type);v.put("read","0".equals(p.getAttributeValue(null,"read"))?0:1);v.put("seen",1);
+            // Subscription IDs are device-local. Never silently assign a restored message to another SIM.
+            v.put("sub_id",-1);rows.add(v);
+        }if(!root)throw new IOException("Invalid XML");
+        Set<String> seen=new HashSet<>();try(Cursor x=c.getContentResolver().query(Messages.SMS,new String[]{"address","body","date","type"},null,null,null)){
+            if(x==null)throw new IOException("Cannot read SMS");
+            while(x.moveToNext())seen.add(key(x.getString(0),x.getString(1),x.getString(2),x.getString(3)));
+        }
+        int n=0;for(ContentValues v:rows){String k=key(v.getAsString("address"),v.getAsString("body"),v.getAsString("date"),v.getAsString("type"));if(seen.add(k)&&c.getContentResolver().insert(Messages.SMS,v)!=null)n++;}
+        return n;
+    }
+}
