@@ -41,29 +41,57 @@ final class Messages {
         }catch(RuntimeException e){}
         return numbers.isEmpty()?"?":String.join(", ",numbers);
     }
-    static List<Item> load(Context c){
+    interface HistoryProgress { void accept(List<Item> items, boolean finished, String warning); }
+    static void loadHistory(Context c, android.os.CancellationSignal signal, HistoryProgress progress){
         List<Item> list=new ArrayList<>();
-        try(Cursor x=queryHistory(c,SMS,new String[]{"_id","date","sub_id","type","address","body","read"},new String[]{"_id","date","type","address","body","read"})){
-            if(x==null)throw new IllegalStateException("SMS query returned null");while(x.moveToNext()){Item m=new Item();m.id=number(x,"_id");m.date=number(x,"date");m.sub=integer(x,"sub_id",-1);m.type=integer(x,"type",1);m.address=str(x,"address");m.body=str(x,"body");m.read=integer(x,"read",1)!=0;list.add(m);}
-        }
-        try(Cursor x=queryHistory(c,MMS,new String[]{"_id","date","sub_id","msg_box","m_type","read","sub"},new String[]{"_id","date","msg_box","m_type","read","sub"})){
-            if(x!=null)while(x.moveToNext()){
-                int msg=integer(x,"m_type",0);if(msg!=128&&msg!=130&&msg!=132)continue;
-                Item m=new Item();m.mms=true;m.id=number(x,"_id");m.date=number(x,"date")*1000;m.sub=integer(x,"sub_id",-1);m.type=integer(x,"msg_box",1);m.read=integer(x,"read",1)!=0;m.address=address(c,m.id,m.type);m.body=str(x,"sub");
-                try(Cursor p=c.getContentResolver().query(Uri.parse("content://mms/"+m.id+"/part"),null,null,null,null)){
-                    if(p!=null)while(p.moveToNext()){
-                        String mime=str(p,"ct");Uri part=Uri.parse("content://mms/part/"+number(p,"_id"));
-                        if("text/plain".equals(mime)){String t=str(p,"text");if(t.isEmpty()){try(java.io.InputStream in=c.getContentResolver().openInputStream(part)){if(in!=null)t=new String(BoundedInput.read(in,65536),java.nio.charset.StandardCharsets.UTF_8);}catch(Exception e){}}m.body+=(m.body.isEmpty()?"":"\n")+t;}
-                        else if(!"application/smil".equals(mime))m.parts.add(part);
-                    }
-                }catch(RuntimeException e){}
-                if(m.body.isEmpty())m.body=msg==130?Ui.t("MMS à télécharger","MMS pending download"):Ui.t("Pièce jointe MMS","MMS attachment");list.add(m);
+        Map<Integer,String> lines=new HashMap<>();
+        Map<String,String> names=new HashMap<>();
+        for(SubscriptionInfo s:sims(c))lines.put(s.getSubscriptionId(),"SIM "+(s.getSimSlotIndex()+1)+(s.isEmbedded()?" • eSIM":"")+" • "+s.getDisplayName());
+        String warning="";
+        try(Cursor x=queryHistory(c,SMS,new String[]{"_id","date","sub_id","type","address","body","read"},new String[]{"_id","date","type","address","body","read"},signal)){
+            if(x==null)throw new IllegalStateException("SMS query unavailable");
+            while(x.moveToNext()){
+                signal.throwIfCanceled();Item m=new Item();m.id=number(x,"_id");m.date=number(x,"date");m.sub=integer(x,"sub_id",-1);m.type=integer(x,"type",1);m.address=str(x,"address");m.body=str(x,"body");m.read=integer(x,"read",1)!=0;decorate(m,lines,names);list.add(m);
+                if(list.size()==100||list.size()%1000==0)publish(list,progress,false,"");
             }
-        }catch(RuntimeException e){}
-        Map<String,String> names=new HashMap<>();Map<Integer,String> lines=new HashMap<>();for(Item item:list){item.name=names.computeIfAbsent(item.address,k->name(c,k));item.line=lines.computeIfAbsent(item.sub,k->simLabel(c,k));}list.sort((a,b)->Long.compare(b.date,a.date));return list;
+        }
+        publish(list,progress,false,"");
+        // Resolve contacts in one query, never one provider lookup per historical message.
+        if(c.checkSelfPermission(android.Manifest.permission.READ_CONTACTS)==android.content.pm.PackageManager.PERMISSION_GRANTED){
+            try(Cursor x=c.getContentResolver().query(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,new String[]{"data1","display_name"},null,null,null,signal)){
+                if(x!=null)while(x.moveToNext()){signal.throwIfCanceled();String n=x.getString(0),label=x.getString(1);if(n!=null&&label!=null&&!label.isEmpty())names.put(normalized(n),label);}
+            }catch(android.os.OperationCanceledException e){throw e;}catch(RuntimeException ignored){}
+            // Clone before changing names: previous UI snapshots retain their own objects.
+            List<Item> named=new ArrayList<>(list.size());for(Item item:list){Item copy=copyItem(item);decorate(copy,lines,names);named.add(copy);}list=named;
+            publish(list,progress,false,"");
+        }
+        int count=0;
+        try(Cursor x=queryHistory(c,MMS,new String[]{"_id","date","sub_id","msg_box","m_type","read","sub"},new String[]{"_id","date","msg_box","m_type","read","sub"},signal)){
+            if(x==null)throw new IllegalStateException("MMS query unavailable");
+            while(x.moveToNext()){
+                signal.throwIfCanceled();int msg=integer(x,"m_type",0);if(msg!=128&&msg!=130&&msg!=132)continue;
+                Item item=new Item();item.mms=true;item.id=number(x,"_id");item.date=number(x,"date")*1000;item.sub=integer(x,"sub_id",-1);item.type=integer(x,"msg_box",1);item.read=integer(x,"read",1)!=0;item.address=historyAddress(c,item.id,item.type,signal);item.body=str(x,"sub");
+                try(Cursor p=c.getContentResolver().query(Uri.parse("content://mms/"+item.id+"/part"),new String[]{"_id","ct","text"},null,null,null,signal)){
+                    if(p!=null)while(p.moveToNext()){signal.throwIfCanceled();String mime=str(p,"ct");Uri part=Uri.parse("content://mms/part/"+number(p,"_id"));if("text/plain".equals(mime)){String t=str(p,"text");if(!t.isEmpty())item.body+=(item.body.isEmpty()?"":"\n")+t;else item.parts.add(part);}else if(!"application/smil".equals(mime))item.parts.add(part);}
+                }catch(android.os.OperationCanceledException e){throw e;}catch(RuntimeException e){warning=Ui.t("Certaines pièces jointes MMS sont indisponibles","Some MMS attachments are unavailable");}
+                if(item.body.isEmpty())item.body=msg==130?Ui.t("MMS à télécharger","MMS pending download"):Ui.t("Pièce jointe MMS","MMS attachment");
+                decorate(item,lines,names);list.add(item);if(++count%50==0)publish(list,progress,false,warning);
+            }
+        }catch(android.os.OperationCanceledException e){throw e;}catch(RuntimeException e){warning=Ui.t("SMS chargés ; lecture des MMS incomplète","SMS loaded; MMS reading incomplete");}
+        signal.throwIfCanceled();publish(list,progress,true,warning);
     }
-    private static Cursor queryHistory(Context c,Uri uri,String[] full,String[] fallback){
-        try{return c.getContentResolver().query(uri,full,null,null,"date DESC");}catch(IllegalArgumentException e){return c.getContentResolver().query(uri,fallback,null,null,"date DESC");}
+    private static Item copyItem(Item m){Item n=new Item();n.id=m.id;n.date=m.date;n.sub=m.sub;n.type=m.type;n.address=m.address;n.body=m.body;n.name=m.name;n.line=m.line;n.mms=m.mms;n.read=m.read;n.parts.addAll(m.parts);return n;}
+    private static void decorate(Item m,Map<Integer,String> lines,Map<String,String> names){m.name=names.getOrDefault(normalized(m.address),m.address.isEmpty()?"?":m.address);m.line=lines.getOrDefault(m.sub,m.sub<0?Ui.t("SIM inconnue","Unknown SIM"):"SIM ID "+m.sub);}
+    private static void publish(List<Item> list,HistoryProgress progress,boolean finished,String warning){List<Item> snapshot=new ArrayList<>(list.size());for(Item item:list)snapshot.add(copyItem(item));snapshot.sort((a,b)->Long.compare(b.date,a.date));progress.accept(snapshot,finished,warning);}
+    private static String historyAddress(Context c,long id,int box,android.os.CancellationSignal signal){
+        List<String> numbers=new ArrayList<>();int wanted=box==1?137:151;
+        try(Cursor x=c.getContentResolver().query(Uri.parse("content://mms/"+id+"/addr"),new String[]{"address","type"},null,null,null,signal)){
+            if(x!=null)while(x.moveToNext()){signal.throwIfCanceled();String a=str(x,"address");if(integer(x,"type",0)==wanted&&!a.isEmpty()&&!a.equals("insert-address-token"))numbers.add(a);}
+        }catch(android.os.OperationCanceledException e){throw e;}catch(RuntimeException ignored){}
+        return numbers.isEmpty()?"?":String.join(", ",numbers);
+    }
+    private static Cursor queryHistory(Context c,Uri uri,String[] full,String[] fallback,android.os.CancellationSignal signal){
+        try{return c.getContentResolver().query(uri,full,null,null,"date DESC",signal);}catch(IllegalArgumentException e){return c.getContentResolver().query(uri,fallback,null,null,"date DESC",signal);}
     }
     static String name(Context c,String address){
         if(address==null||address.isEmpty())return "?";

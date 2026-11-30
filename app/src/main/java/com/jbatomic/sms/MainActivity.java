@@ -16,6 +16,8 @@ import java.util.*;
 import java.util.concurrent.*;
 public final class MainActivity extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private final ExecutorService historyWorker=Executors.newSingleThreadExecutor();
+    private CancellationSignal historySignal;private boolean reloadNeeded=false;private Runnable deadline;private TextView migrationStatus;private boolean setupActive=false;private int setupStep=0;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Runnable reload=()->load();
     private final ContentObserver observer=new ContentObserver(handler){@Override public void onChange(boolean self){handler.removeCallbacks(reload);handler.postDelayed(reload,300);}};
@@ -25,29 +27,71 @@ public final class MainActivity extends Activity {
     private int filter=Messages.ALL,sub=Messages.UNKNOWN;private String address=null,page="home",draft="";
     private Uri image;private boolean observed=false;private int generation=0; private boolean loading=false, migrationRequested=false, permissionPending=false; private String failure=""; private TextView status; private ListView inbox; private InboxAdapter adapter; private boolean unreadOnly=false; private String searchText="";
     private String t(String f,String e){return Ui.t(f,e);}
-    @Override public void onCreate(Bundle b){super.onCreate(b);updates=new AppUpdates(this);if(b!=null){page=b.getString("page","home");address=b.getString("address");sub=b.getInt("sub",-1);filter=b.getInt("filter",Messages.ALL);draft=b.getString("draft","");migrationRequested=b.getBoolean("migration");image=b.getParcelable("image");}else handle(getIntent());show();}
-    @Override protected void onSaveInstanceState(Bundle b){saveDraft();b.putString("page",page);b.putString("address",address);b.putInt("sub",sub);b.putInt("filter",filter);b.putString("draft",draft);b.putBoolean("migration",migrationRequested);b.putParcelable("image",image);super.onSaveInstanceState(b);}
+    @Override public void onCreate(Bundle b){super.onCreate(b);updates=new AppUpdates(this);if(b!=null){page=b.getString("page","home");address=b.getString("address");sub=b.getInt("sub",-1);filter=b.getInt("filter",Messages.ALL);draft=b.getString("draft","");migrationRequested=b.getBoolean("migration");setupActive=b.getBoolean("setupActive");setupStep=b.getInt("setupStep");permissionPending=b.getBoolean("permissionPending");image=b.getParcelable("image");}else handle(getIntent());show();if(!getSharedPreferences("onboarding",0).getBoolean("completed_v3",false)&&!setupActive){handler.post(this::beginSetup);}else if(setupActive&&!permissionPending){handler.post(this::nextSetup);}}
+    @Override protected void onSaveInstanceState(Bundle b){saveDraft();b.putString("page",page);b.putString("address",address);b.putInt("sub",sub);b.putInt("filter",filter);b.putString("draft",draft);b.putBoolean("migration",migrationRequested);b.putBoolean("setupActive",setupActive);b.putInt("setupStep",setupStep);b.putBoolean("permissionPending",permissionPending);b.putParcelable("image",image);super.onSaveInstanceState(b);}
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);handle(i);show();}
     private void handle(Intent i){
         if("open.thread".equals(i.getAction())){address=i.getStringExtra("address");if(address==null||address.isEmpty()){page="home";return;}sub=i.getIntExtra("sub",-1);page="chat";}
         else if(Intent.ACTION_SENDTO.equals(i.getAction())&&i.getData()!=null){address=i.getData().getSchemeSpecificPart();draft=i.getStringExtra("sms_body");if(draft==null)draft="";sub=SubscriptionManager.getDefaultSmsSubscriptionId();page="chat";}
     }
-    @Override protected void onResume(){super.onResume();if(updates!=null)updates.resume();if(!permissionPending)load();try{getContentResolver().registerContentObserver(Messages.SMS,true,observer);getContentResolver().registerContentObserver(Messages.MMS,true,observer);observed=true;}catch(RuntimeException e){}}
+    @Override protected void onResume(){super.onResume();if(updates!=null)updates.resume();if(!permissionPending&&!setupActive)load();try{getContentResolver().registerContentObserver(Messages.SMS,true,observer);getContentResolver().registerContentObserver(Messages.MMS,true,observer);observed=true;}catch(RuntimeException e){}}
     @Override protected void onPause(){super.onPause();if(observed){getContentResolver().unregisterContentObserver(observer);observed=false;}updates.pause();}
-    @Override protected void onDestroy(){handler.removeCallbacks(reload);worker.shutdownNow();updates.close();super.onDestroy();}
+    @Override protected void onDestroy(){handler.removeCallbacks(reload);if(deadline!=null)handler.removeCallbacks(deadline);if(historySignal!=null)historySignal.cancel();historyWorker.shutdownNow();worker.shutdownNow();updates.close();super.onDestroy();}
     @Override public void onBackPressed(){if(!"home".equals(page)){if(Arrays.asList("migration","appearance","notifications","advanced","updates").contains(page)){page="settings";}else{page="home";address=null;draft="";image=null;}show();}else super.onBackPressed();}
     private boolean permission(String p){return checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED;}
     private void load(){
-        if(!permission(Manifest.permission.READ_SMS)){generation++;loading=false;failure=t("Accès SMS non autorisé","SMS access not granted");data=Collections.emptyList();render();return;}
-        int g=++generation;loading=true;failure="";render();
-        worker.execute(()->{try{List<Messages.Item> result=Messages.load(this);runOnUiThread(()->{if(g!=generation||isDestroyed())return;data=result;loading=false;failure="";render();if(migrationRequested){migrationRequested=false;int sms=0,mms=0;for(Messages.Item item:data){if(item.mms)mms++;else sms++;}new AlertDialog.Builder(this).setTitle(t("Historique synchronisé","History synchronized")).setMessage(sms+" SMS • "+mms+" MMS\n\n"+(data.isEmpty()?t("Android n’a renvoyé aucun SMS/MMS. Vérifiez le type de messages dans l’ancienne application (RCS ou SMS) et les autorisations.","Android returned no SMS/MMS. Check message types (RCS or SMS) and permissions in the previous app."):t("Messages disponibles directement, sans copie ni doublons.","Messages are available directly, without copying or duplicates."))).setPositiveButton(t("Voir les conversations","View conversations"),(d,w)->{filter=Messages.ALL;unreadOnly=false;searchText="";page="home";show();}).setNegativeButton(android.R.string.cancel,null).show();}});}catch(RuntimeException e){runOnUiThread(()->{if(g!=generation||isDestroyed())return;loading=false;failure=e instanceof SecurityException?t("Accès à l’historique refusé par Android","Android denied history access"):t("La base de messages Android est indisponible","Android message database unavailable");render();if(migrationRequested){migrationRequested=false;new AlertDialog.Builder(this).setTitle(t("Synchronisation impossible","Synchronization failed")).setMessage(failure).setPositiveButton(t("Autorisations","Permissions"),(d,w)->appInfo()).setNegativeButton(android.R.string.cancel,null).show();}});}});
+        if(setupActive||permissionPending)return;
+        if(!permission(Manifest.permission.READ_SMS)){generation++;if(historySignal!=null)historySignal.cancel();loading=false;failure=t("Accès SMS non autorisé","SMS access not granted");data=Collections.emptyList();render();return;}
+        if(loading){reloadNeeded=true;return;}
+        final int g=++generation;loading=true;failure="";reloadNeeded=false;render();
+        final CancellationSignal signal=new CancellationSignal();historySignal=signal;
+        armDeadline(g,signal);
+        historyWorker.execute(()->{
+            try{Messages.loadHistory(this,signal,(result,finished,warning)->runOnUiThread(()->{
+                if(g!=generation||isDestroyed()||signal.isCanceled())return;
+                data=result;failure=warning;
+                if(finished){finishHistory(g,false);}else{armDeadline(g,signal);render();}
+            }));}
+            catch(RuntimeException e){runOnUiThread(()->{if(g!=generation||isDestroyed())return;failure=e instanceof SecurityException?t("Accès à l’historique refusé par Android","Android denied history access"):t("Lecture interrompue ; réessayez depuis Migration","Reading interrupted; retry from Migration");finishHistory(g,true);});}
+        });
+    }
+    private void armDeadline(int g,CancellationSignal signal){
+        if(deadline!=null)handler.removeCallbacks(deadline);
+        deadline=()->{if(g!=generation||!loading||isDestroyed())return;generation++;new Thread(signal::cancel,"history-cancel").start();loading=false;reloadNeeded=false;failure=t("Lecture trop longue : résultats partiels conservés. Réessayez.","Reading timed out: partial results kept. Retry.");render();showMigrationResult(true);};
+        handler.postDelayed(deadline,30000);
+    }
+    private void finishHistory(int g,boolean error){
+        if(g!=generation)return;if(deadline!=null)handler.removeCallbacks(deadline);loading=false;historySignal=null;render();showMigrationResult(error||!failure.isEmpty());
+        if(reloadNeeded){reloadNeeded=false;handler.removeCallbacks(reload);handler.postDelayed(reload,500);}
+    }
+    private void showMigrationResult(boolean partial){
+        if(!migrationRequested||isFinishing()||isDestroyed())return;migrationRequested=false;
+        int sms=0,mms=0;for(Messages.Item item:data){if(item.mms)mms++;else sms++;}
+        String detail=partial?failure:data.isEmpty()?t("Android n’a renvoyé aucun SMS/MMS. Les messages RCS privés restent inaccessibles.","Android returned no SMS/MMS. Private RCS messages remain unavailable."):t("Historique Android disponible sans duplication ni suppression.","Android history available without duplication or deletion.");
+        new AlertDialog.Builder(this).setTitle(partial?t("Récupération partielle","Partial recovery"):t("Historique synchronisé","History synchronized")).setMessage(sms+" SMS • "+mms+" MMS\n\n"+detail).setPositiveButton(t("Voir les conversations","View conversations"),(d,w)->{filter=Messages.ALL;unreadOnly=false;searchText="";page="home";show();}).setNegativeButton(android.R.string.cancel,null).show();
+    }
+    private void beginSetup(){
+        if(isFinishing()||isDestroyed())return;setupActive=true;setupStep=0;
+        new AlertDialog.Builder(this).setTitle(t("Bienvenue dans ATOMIC SMS","Welcome to ATOMIC SMS")).setMessage(t("Configurez l’application SMS par défaut, l’accès aux messages, aux cartes SIM, aux contacts et les notifications. Vous pouvez refuser chaque autorisation. Gardez votre ancienne application disponible pour le RCS.","Set the default SMS app, message access, SIM cards, contacts and notifications. You may deny each permission. Keep the previous app available for RCS.")).setPositiveButton(t("Configurer","Set up"),(d,w)->nextSetup()).setNegativeButton(t("Plus tard","Later"),(d,w)->finishSetup()).setCancelable(false).show();
+    }
+    private void nextSetup(){
+        if(!setupActive||permissionPending||isFinishing()||isDestroyed())return;
+        if(setupStep==0){setupStep=1;if(!Messages.role(this)){RoleManager rm=getSystemService(RoleManager.class);if(rm.isRoleAvailable(RoleManager.ROLE_SMS)){try{permissionPending=true;startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_SMS),110);return;}catch(RuntimeException e){permissionPending=false;}}}}
+        if(setupStep==1){setupStep=2;ArrayList<String> missing=new ArrayList<>();for(String p:new String[]{Manifest.permission.READ_PHONE_STATE,Manifest.permission.READ_CONTACTS})if(!permission(p))missing.add(p);if(Messages.role(this))for(String p:new String[]{Manifest.permission.READ_SMS,Manifest.permission.SEND_SMS,Manifest.permission.RECEIVE_SMS,Manifest.permission.RECEIVE_MMS,Manifest.permission.RECEIVE_WAP_PUSH})if(!permission(p))missing.add(p);if(!missing.isEmpty()){permissionPending=true;requestPermissions(missing.toArray(new String[0]),111);return;}}
+        if(setupStep==2){setupStep=3;if(Build.VERSION.SDK_INT>=33&&!permission(Manifest.permission.POST_NOTIFICATIONS)){permissionPending=true;requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},112);return;}}
+        finishSetup();
+    }
+    private void finishSetup(){
+        setupActive=false;permissionPending=false;getSharedPreferences("onboarding",0).edit().putBoolean("completed_v3",true).apply();
+        getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("messages",t("Messages entrants","Incoming messages"),NotificationManager.IMPORTANCE_HIGH));
+        show();load();
     }
     private void appInfo(){startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));}
-    private void migrate(){migrationRequested=true;if(!Messages.role(this)){askRole();return;}if(!permission(Manifest.permission.READ_SMS)){permissions();return;}load();}
+    private void migrate(){migrationRequested=true;if(!Messages.role(this)){askRole();return;}if(!permission(Manifest.permission.READ_SMS)){permissions();return;}if(loading){render();return;}load();}
     private void askRole(){RoleManager r=getSystemService(RoleManager.class);if(!r.isRoleAvailable(RoleManager.ROLE_SMS)){Ui.toast(this,t("Rôle SMS indisponible","SMS role unavailable"));return;}
         if(Messages.role(this)){permissions();return;}new AlertDialog.Builder(this).setTitle(t("Version expérimentale","Experimental version")).setMessage(t("Les SMS et MMS doivent être testés sur votre appareil. Désactivez le RCS dans votre application précédente avant de changer. Gardez cette dernière disponible.","SMS and MMS need device testing. Disable RCS in your previous app before switching. Keep that app available.")).setNegativeButton(android.R.string.cancel,null).setPositiveButton(t("Continuer","Continue"),(d,w)->startActivityForResult(r.createRequestRoleIntent(RoleManager.ROLE_SMS),100)).show();}
-    private void permissions(){List<String> p=new ArrayList<>();for(String x:new String[]{Manifest.permission.READ_SMS,Manifest.permission.SEND_SMS,Manifest.permission.RECEIVE_SMS,Manifest.permission.RECEIVE_MMS,Manifest.permission.READ_PHONE_STATE,Manifest.permission.READ_CONTACTS})if(!permission(x))p.add(x);if(Build.VERSION.SDK_INT>=33&&!permission(Manifest.permission.POST_NOTIFICATIONS))p.add(Manifest.permission.POST_NOTIFICATIONS);if(!p.isEmpty()){permissionPending=true;requestPermissions(p.toArray(new String[0]),101);}else if(migrationRequested)load();}
-    @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);permissionPending=false;show();if(migrationRequested&&!permission(Manifest.permission.READ_SMS)){migrationRequested=false;new AlertDialog.Builder(this).setMessage(t("Autorisez les SMS dans la fiche de l’application Android.","Allow SMS in Android app settings.")).setPositiveButton(t("Ouvrir les réglages","Open settings"),(d,w)->appInfo()).setNegativeButton(android.R.string.cancel,null).show();}load();}
+    private void permissions(){List<String> p=new ArrayList<>();for(String x:new String[]{Manifest.permission.READ_SMS,Manifest.permission.SEND_SMS,Manifest.permission.RECEIVE_SMS,Manifest.permission.RECEIVE_MMS,Manifest.permission.RECEIVE_WAP_PUSH,Manifest.permission.READ_PHONE_STATE,Manifest.permission.READ_CONTACTS})if(!permission(x))p.add(x);if(Build.VERSION.SDK_INT>=33&&!permission(Manifest.permission.POST_NOTIFICATIONS))p.add(Manifest.permission.POST_NOTIFICATIONS);if(!p.isEmpty()){permissionPending=true;requestPermissions(p.toArray(new String[0]),101);}else if(migrationRequested)load();}
+    @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);permissionPending=false;if(r==111||r==112){nextSetup();return;}show();if(migrationRequested&&!permission(Manifest.permission.READ_SMS)){migrationRequested=false;new AlertDialog.Builder(this).setMessage(t("Autorisez les SMS dans la fiche de l’application Android.","Allow SMS in Android app settings.")).setPositiveButton(t("Ouvrir les réglages","Open settings"),(d,w)->appInfo()).setNegativeButton(android.R.string.cancel,null).show();}load();}
     private int dp(int n){return Ui.dp(this,n);}
     private void go(String next){saveDraft();page=next;show();if("home".equals(next))load();}
     private void header(String title,boolean back){
@@ -70,7 +114,7 @@ public final class MainActivity extends Activity {
         search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int x,int c,int f){}public void onTextChanged(CharSequence s,int x,int b,int c){clear.setVisibility(s.length()==0?View.GONE:View.VISIBLE);if(restore)searchText=s.toString();changed.run();}public void afterTextChanged(android.text.Editable e){}});
     }
     private void show(){
-        frame=Ui.frame(this);list=null;composer=null;inbox=null;adapter=null;status=null;
+        frame=Ui.frame(this);list=null;composer=null;inbox=null;adapter=null;status=null;migrationStatus=null;
         if("chat".equals(page)){header(Messages.name(this,address),true);content=Ui.content(this,frame);chat();return;}
         if(!"home".equals(page)&&!"contacts".equals(page)){header("settings".equals(page)?t("Réglages","Settings"):"migration".equals(page)?t("Sauvegarde et migration","Backup and migration"):"appearance".equals(page)?t("Apparence","Appearance"):"notifications".equals(page)?t("Notifications","Notifications"):"updates".equals(page)?t("Mises à jour","Updates"):t("Fonctions avancées","Advanced features"),!"settings".equals(page)&&!"migration".equals(page));content=Ui.content(this,frame);settings();nav("migration".equals(page)?2:3);return;}
         header("home".equals(page)?"ATOMIC SMS":t("Contacts","Contacts"),false);
@@ -112,10 +156,11 @@ public final class MainActivity extends Activity {
     private void newMessage(){EditText input=new EditText(this);input.setInputType(android.text.InputType.TYPE_CLASS_PHONE);input.setHint(t("Numéro du destinataire","Recipient number"));
         new AlertDialog.Builder(this).setTitle(t("Nouveau message","New message")).setView(input).setNegativeButton(android.R.string.cancel,null).setPositiveButton(t("Continuer","Continue"),(d,w)->{String a=input.getText().toString().trim();if(!a.matches("[+0-9 ()-]+")){Ui.toast(this,t("Numéro invalide","Invalid number"));return;}address=a;sub=filter>=0?filter:SubscriptionManager.getDefaultSmsSubscriptionId();draft="";image=null;page="chat";show();}).show();}
     private void render(){
+        if(migrationStatus!=null){int sms=0,mms=0;for(Messages.Item item:data){if(item.mms)mms++;else sms++;}migrationStatus.setText(sms+" SMS • "+mms+" MMS"+(loading?" · "+t("Lecture en cours…","Reading…"):failure.isEmpty()?"":" · "+failure));}
         if("home".equals(page)&&adapter!=null){
             String q=searchText.toLowerCase(Locale.ROOT);Set<String> seen=new HashSet<>();Set<String> unread=new HashSet<>();for(Messages.Item m:data)if(!m.read)unread.add(m.key());adapter.rows.clear();
             for(Messages.Item m:data){if(filter!=Messages.ALL&&m.sub!=filter)continue;if(unreadOnly&&!unread.contains(m.key()))continue;if(!q.isEmpty()&&!(m.name+" "+m.address+" "+m.body).toLowerCase(Locale.ROOT).contains(q))continue;if(seen.add(m.key()))adapter.rows.add(m);}
-            adapter.notifyDataSetChanged();status.setText(loading?t("Chargement de l’historique…","Loading history…"):!failure.isEmpty()?failure:seen.isEmpty()?(data.isEmpty()?t("Aucun SMS/MMS trouvé · utilisez Migration","No SMS/MMS found · use Migration"):t("Aucun résultat","No results")):seen.size()+" "+t("conversations","conversations"));return;
+            adapter.notifyDataSetChanged();status.setText(loading?(seen.size()+" "+t("conversations · synchronisation…","conversations · synchronizing…")):!failure.isEmpty()?failure:seen.isEmpty()?(data.isEmpty()?t("Aucun SMS/MMS trouvé · utilisez Migration","No SMS/MMS found · use Migration"):t("Aucun résultat","No results")):seen.size()+" "+t("conversations","conversations"));return;
         }
         if(list==null)return;list.removeAllViews();
         if("chat".equals(page)){
@@ -164,7 +209,7 @@ public final class MainActivity extends Activity {
             LinearLayout b=Ui.card(this,content);Ui.label(this,b,t("Récupérer depuis Messages","Recover from Messages"),18);
             Ui.caption(this,b,t("Lit les SMS et MMS de Google Messages, Samsung Messages ou de toute application utilisant la base Android. Aucun fichier ni copie nécessaire. Les conversations RCS privées ne sont pas accessibles.","Reads SMS and MMS from Google Messages, Samsung Messages or any app using Android's shared database. No file or copy needed. Private RCS conversations are unavailable."));
             Ui.caption(this,b,(Messages.role(this)?t("Application SMS par défaut : oui","Default SMS app: yes"):t("Application SMS par défaut : non","Default SMS app: no"))+"\n"+(permission(Manifest.permission.READ_SMS)?t("Lecture SMS : autorisée","SMS read: allowed"):t("Lecture SMS : refusée","SMS read: denied")));
-            Ui.action(this,b,t("Récupérer directement mes messages","Recover my messages directly"),Ui.BLUE,Ui.foreground(Ui.BLUE),this::migrate);
+            migrationStatus=Ui.text(this,"",14,Ui.MUTED,true);b.addView(migrationStatus);render();Ui.action(this,b,t("Récupérer directement mes messages","Recover my messages directly"),Ui.BLUE,Ui.foreground(Ui.BLUE),this::migrate);
             Ui.button(this,b,t("Vérifier les autorisations Android","Check Android permissions"),this::appInfo);
             Ui.caption(this,content,t("FICHIERS DE SAUVEGARDE","BACKUP FILES"));
             settingRow(content,6,t("Exporter les SMS","Export SMS"),t("XML non chiffré, sans MMS","Unencrypted XML, without MMS"),()->{if(!permission(Manifest.permission.READ_SMS)){permissions();return;}Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/xml").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"atomic-sms-backup.xml");startActivityForResult(i,102);});
@@ -177,11 +222,11 @@ public final class MainActivity extends Activity {
             Ui.button(this,p,t("Clair","Light"),()->{Ui.appearance(this).edit().putInt("bg",0xfff0f4f9).putInt("panel",0xffffffff).putInt("accent",0xff087db8).apply();show();});
             LinearLayout size=Ui.card(this,content);Ui.label(this,size,t("Taille du texte","Text size"),18);for(float s:new float[]{.9f,1f,1.15f,1.3f})Ui.button(this,size,Math.round(s*100)+" %"+(Math.abs(Ui.scale-s)<.01?" ✓":""),()->{Ui.appearance(this).edit().putFloat("scale",s).apply();show();});return;
         }
-        if("notifications".equals(page)){settingRow(content,8,t("Réglages Android","Android settings"),t("Son, vibration, affichage","Sound, vibration, display"),()->startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName())));settingRow(content,3,t("Autorisations","Permissions"),t("SMS, contacts et notifications","SMS, contacts and notifications"),this::permissions);return;}
+        if("notifications".equals(page)){settingRow(content,8,t("Réglages Android","Android settings"),t("Son, vibration, affichage","Sound, vibration, display"),()->startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName())));settingRow(content,3,t("Autorisations","Permissions"),t("SMS, contacts et notifications","SMS, contacts and notifications"),this::permissions);settingRow(content,3,t("Relancer la configuration initiale","Restart initial setup"),t("Vérifier toutes les autorisations","Check all permissions"),this::beginSetup);return;}
         if("advanced".equals(page)){LinearLayout r=Ui.card(this,content);Ui.label(this,r,"Chat RCS",18);Switch toggle=new Switch(this);toggle.setText(t("Indisponible sur cette version","Unavailable in this version"));toggle.setTextColor(Ui.MUTED);toggle.setEnabled(false);r.addView(toggle);Ui.caption(this,r,t("Android ne fournit pas un accès libre au RCS de Google Messages.","Android does not provide unrestricted access to Google Messages RCS."));settingRow(content,3,t("Application SMS par défaut","Default SMS app"),Messages.role(this)?t("ATOMIC SMS actif","ATOMIC SMS active"):t("Non configuré","Not configured"),this::askRole);return;}
         LinearLayout u=Ui.card(this,content);Ui.label(this,u,updates.currentLabel(),18);Switch automatic=new Switch(this);automatic.setText(t("Vérification automatique","Automatic checks"));automatic.setTextColor(Ui.TEXT);automatic.setChecked(updates.automatic());automatic.setOnCheckedChangeListener((v,checked)->updates.setAutomatic(checked));u.addView(automatic);Ui.action(this,u,t("Rechercher une mise à jour","Check for updates"),Ui.BLUE,Ui.foreground(Ui.BLUE),()->updates.check(true));
     }
-    @Override protected void onActivityResult(int request,int result,Intent i){super.onActivityResult(request,result,i);if(request==904){updates.returnFromPermission();return;}if(result!=RESULT_OK){if(request==100)migrationRequested=false;return;}
+    @Override protected void onActivityResult(int request,int result,Intent i){super.onActivityResult(request,result,i);if(request==110){permissionPending=false;nextSetup();return;}if(request==904){updates.returnFromPermission();return;}if(result!=RESULT_OK){if(request==100)migrationRequested=false;return;}
         if(request==100){show();permissions();if(!permissionPending)load();return;}if(i==null||i.getData()==null)return;Uri u=i.getData();if(request==105){try(android.database.Cursor c=getContentResolver().query(u,new String[]{android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER},null,null,null)){if(c!=null&&c.moveToFirst())open(c.getString(0),SubscriptionManager.getDefaultSmsSubscriptionId());}catch(RuntimeException e){Ui.toast(this,t("Contact inaccessible","Contact inaccessible"));}return;}if(request==104){image=u;show();return;}
         if(request==102||request==103)worker.execute(()->{try{int n=request==102?Backup.exportSms(this,u):Backup.importSms(this,u);runOnUiThread(()->{Ui.toast(this,n+" SMS "+(request==102?t("exportés","exported"):t("importés","imported")));load();});}catch(Exception e){runOnUiThread(()->Ui.toast(this,t("Opération interrompue ; vérifier le fichier et les SMS déjà importés","Operation interrupted; check file and already imported SMS")));}});
     }
