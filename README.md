@@ -41,3 +41,6 @@ Media panel reduced to Media and Emoji; compatible keyboards still supply GIFs/s
 
 ## 0.5.12-alpha
 Remember Contacts account, Favorites and subscription filters in private local preferences across tab changes, app restarts and upgrades. Account/SIM selectors display the active choice. An unavailable account is not silently replaced; an unavailable saved subscription cannot initiate a conversation until a valid line is selected. Search text is not persisted. No new permissions or dependencies.
+
+## 0.6.0-alpha
+Text/subject drafts per recipient and SIM, configurable inbox swipes (trash still confirmed), local category filters and heuristic fraud warnings (never automatically delete or quarantine), explicit verification-code copy, private notification quick reply on supported numeric recipients and active SIMs, edit pending scheduled SMS, system voice recorder integration when available, compact inbox and chat metadata switches. No new runtime permissions or paid services. Draft attachments and conversations with no existing messages are not listed in the inbox. Device testing required. MMS group/multi-attachment, encrypted MMS backup, biometric lock, embedded audio recording, animated GIFs and shared Phone blocklists remain separate work.
