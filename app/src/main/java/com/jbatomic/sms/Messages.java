@@ -19,7 +19,29 @@ final class Messages {
         boolean outgoing(){return type!=1;}
         String key(){return normalized(address)+"|"+sub;}
     }
-    static String normalized(String a){if(a==null)return "";if(!a.matches("[+0-9 ()-]+"))return a.trim().toLowerCase(Locale.ROOT);String n=PhoneNumberUtils.normalizeNumber(a);return n.isEmpty()?a.trim():n;}
+    static String normalized(String a){
+        String region=Locale.getDefault().getCountry();if(region.isEmpty()&&"fr".equals(Locale.getDefault().getLanguage()))region="FR";
+        String n=AddressIdentity.basic(a,region);
+        if(n.matches("[0-9]{7,15}")&&!region.isEmpty()){String e164=PhoneNumberUtils.formatNumberToE164(n,region);if(e164!=null)return e164;}
+        return n;
+    }
+    // Preserve old archive, mute and chat-color metadata when formats become equivalent.
+    static synchronized void migrateIdentityPreferences(Context c){
+        if(c.getSharedPreferences("identity_version",0).getBoolean("e164_v1",false))return;
+        for(String file:new String[]{"archived_threads","mute","chat_colors"}){
+            SharedPreferences p=c.getSharedPreferences(file,0);Map<String,?> existing=p.getAll();SharedPreferences.Editor editor=p.edit();Map<String,Object> merged=new TreeMap<>();
+            for(String old:new TreeSet<>(existing.keySet())){
+                int split=file.equals("mute")?-1:old.lastIndexOf('|');if(!file.equals("mute")&&split<0)continue;
+                String next=normalized(split<0?old:old.substring(0,split))+(split<0?"":old.substring(split));Object value=existing.get(old);
+                if(value instanceof Boolean){merged.put(next,Boolean.TRUE.equals(merged.get(next))||Boolean.TRUE.equals(value));}
+                else if(value instanceof Integer&&(!merged.containsKey(next)||old.equals(next)))merged.put(next,value);
+                if(!old.equals(next))editor.remove(old);
+            }
+            for(Map.Entry<String,Object> e:merged.entrySet()){if(e.getValue() instanceof Boolean)editor.putBoolean(e.getKey(),(Boolean)e.getValue());else if(e.getValue() instanceof Integer)editor.putInt(e.getKey(),(Integer)e.getValue());}
+            if(!editor.commit())return;
+        }
+        c.getSharedPreferences("identity_version",0).edit().putBoolean("e164_v1",true).apply();
+    }
     static boolean role(Context c){return c.getSystemService(android.app.role.RoleManager.class).isRoleHeld(android.app.role.RoleManager.ROLE_SMS);}
     static int sub(Intent i){return i.getIntExtra(SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX,i.getIntExtra("subscription",-1));}
     static String str(Cursor c,String col){int i=c.getColumnIndex(col);return i<0||c.isNull(i)?"":c.getString(i);}
@@ -48,6 +70,12 @@ final class Messages {
         Map<String,String> names=new HashMap<>();
         for(SubscriptionInfo s:sims(c))lines.put(s.getSubscriptionId(),"SIM "+(s.getSimSlotIndex()+1)+(s.isEmbedded()?" • eSIM":"")+" • "+s.getDisplayName());
         String warning="";
+        boolean contactAccess=c.checkSelfPermission(android.Manifest.permission.READ_CONTACTS)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+        if(contactAccess){
+            try(Cursor x=c.getContentResolver().query(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,new String[]{"data1","display_name","data4"},null,null,null,signal)){
+                if(x!=null)while(x.moveToNext()){signal.throwIfCanceled();String n=x.getString(0),label=x.getString(1),e164=x.getString(2);if(n!=null&&label!=null&&!label.isEmpty()){names.put(normalized(n),label);if(e164!=null&&!e164.isEmpty())names.put(normalized(e164),label);}}
+            }catch(android.os.OperationCanceledException e){throw e;}catch(RuntimeException ignored){}
+        }
         try(Cursor x=queryHistory(c,SMS,new String[]{"_id","date","sub_id","type","address","body","read"},new String[]{"_id","date","type","address","body","read"},signal)){
             if(x==null)throw new IllegalStateException("SMS query unavailable");
             while(x.moveToNext()){
@@ -56,21 +84,15 @@ final class Messages {
             }
         }
         publish(list,progress,false,"");
-        // Resolve contacts in one query, never one provider lookup per historical message.
-        if(c.checkSelfPermission(android.Manifest.permission.READ_CONTACTS)==android.content.pm.PackageManager.PERMISSION_GRANTED){
-            try(Cursor x=c.getContentResolver().query(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,new String[]{"data1","display_name"},null,null,null,signal)){
-                if(x!=null)while(x.moveToNext()){signal.throwIfCanceled();String n=x.getString(0),label=x.getString(1);if(n!=null&&label!=null&&!label.isEmpty())names.put(normalized(n),label);}
-            }catch(android.os.OperationCanceledException e){throw e;}catch(RuntimeException ignored){}
-            // Clone before changing names: previous UI snapshots retain their own objects.
-            List<Item> named=new ArrayList<>(list.size());for(Item item:list){Item copy=copyItem(item);decorate(copy,lines,names);named.add(copy);}list=named;
-            publish(list,progress,false,"");
-        }
+        // Use the same Android PhoneLookup fallback as the chat header, once per number.
+        Set<String> lookedUp=new HashSet<>();
+        resolveNames(c,list,lines,names,lookedUp,signal,progress);
         int count=0;
         try(Cursor x=queryHistory(c,MMS,new String[]{"_id","date","sub_id","msg_box","m_type","read","sub"},new String[]{"_id","date","msg_box","m_type","read","sub"},signal)){
             if(x==null)throw new IllegalStateException("MMS query unavailable");
             while(x.moveToNext()){
                 signal.throwIfCanceled();int msg=integer(x,"m_type",0);if(msg!=128&&msg!=130&&msg!=132)continue;
-                Item item=new Item();item.mms=true;item.id=number(x,"_id");item.date=number(x,"date")*1000;item.sub=integer(x,"sub_id",-1);item.type=integer(x,"msg_box",1);item.read=integer(x,"read",1)!=0;item.address=historyAddress(c,item.id,item.type,signal);item.body=str(x,"sub");
+                Item item=new Item();item.mms=true;item.id=number(x,"_id");item.date=number(x,"date")*1000;item.sub=integer(x,"sub_id",-1);item.type=integer(x,"msg_box",1);item.read=integer(x,"read",1)!=0;item.address=historyAddress(c,item.id,(msg==130||msg==132)?1:item.type,signal);item.body=str(x,"sub");
                 try(Cursor p=c.getContentResolver().query(Uri.parse("content://mms/"+item.id+"/part"),new String[]{"_id","ct","text"},null,null,null,signal)){
                     if(p!=null)while(p.moveToNext()){signal.throwIfCanceled();String mime=str(p,"ct");Uri part=Uri.parse("content://mms/part/"+number(p,"_id"));if("text/plain".equals(mime)){String t=str(p,"text");if(!t.isEmpty())item.body+=(item.body.isEmpty()?"":"\n")+t;else item.parts.add(part);}else if(!"application/smil".equals(mime))item.parts.add(part);}
                 }catch(android.os.OperationCanceledException e){throw e;}catch(RuntimeException e){warning=Ui.t("Certaines pièces jointes MMS sont indisponibles","Some MMS attachments are unavailable");}
@@ -78,7 +100,21 @@ final class Messages {
                 decorate(item,lines,names);list.add(item);if(++count%50==0)publish(list,progress,false,warning);
             }
         }catch(android.os.OperationCanceledException e){throw e;}catch(RuntimeException e){warning=Ui.t("SMS chargés ; lecture des MMS incomplète","SMS loaded; MMS reading incomplete");}
-        signal.throwIfCanceled();publish(list,progress,true,warning);
+        signal.throwIfCanceled();resolveNames(c,list,lines,names,lookedUp,signal,progress);publish(list,progress,true,warning);
+    }
+    private static void resolveNames(Context c,List<Item> list,Map<Integer,String> lines,Map<String,String> names,Set<String> lookedUp,android.os.CancellationSignal signal,HistoryProgress progress){
+        if(c.checkSelfPermission(android.Manifest.permission.READ_CONTACTS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return;
+        int completed=0;boolean changed=false;
+        for(Item item:list){
+            signal.throwIfCanceled();String key=normalized(item.address);
+            if(key.isEmpty()||names.containsKey(key)||!lookedUp.add(key)||!key.matches("\\+?[0-9]+"))continue;
+            try(Cursor x=c.getContentResolver().query(Uri.withAppendedPath(android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI,Uri.encode(item.address)),new String[]{android.provider.ContactsContract.PhoneLookup.DISPLAY_NAME},null,null,null,signal)){
+                if(x!=null&&x.moveToFirst()){String label=x.getString(0);if(label!=null&&!label.isEmpty()){names.put(key,label);changed=true;}}
+            }catch(android.os.OperationCanceledException e){throw e;}catch(RuntimeException ignored){}
+            if(++completed%25==0&&changed){for(Item row:list)decorate(row,lines,names);publish(list,progress,false,"");changed=false;}
+        }
+        for(Item item:list)decorate(item,lines,names);
+        if(changed)publish(list,progress,false,"");
     }
     private static Item copyItem(Item m){Item n=new Item();n.id=m.id;n.date=m.date;n.sub=m.sub;n.type=m.type;n.address=m.address;n.body=m.body;n.name=m.name;n.line=m.line;n.mms=m.mms;n.read=m.read;n.parts.addAll(m.parts);return n;}
     private static void decorate(Item m,Map<Integer,String> lines,Map<String,String> names){m.name=names.getOrDefault(normalized(m.address),m.address.isEmpty()?"?":m.address);m.line=lines.getOrDefault(m.sub,m.sub<0?Ui.t("SIM inconnue","Unknown SIM"):"SIM ID "+m.sub);}
@@ -99,8 +135,8 @@ final class Messages {
             if(x!=null&&x.moveToFirst())return x.getString(0);
         }catch(RuntimeException e){}return address;
     }
-    static boolean muted(Context c,String a){return c.getSharedPreferences("mute",0).getBoolean(normalized(a),false);}
-    static void mute(Context c,String a,boolean v){c.getSharedPreferences("mute",0).edit().putBoolean(normalized(a),v).apply();}
+    static boolean muted(Context c,String a){migrateIdentityPreferences(c);return c.getSharedPreferences("mute",0).getBoolean(normalized(a),false);}
+    static void mute(Context c,String a,boolean v){migrateIdentityPreferences(c);c.getSharedPreferences("mute",0).edit().putBoolean(normalized(a),v).apply();}
     @android.annotation.SuppressLint("MissingPermission")
     static void notifyIncoming(Context c,String a,String body,int sub){
         if(muted(c,a)||(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED))return;

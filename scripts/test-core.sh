@@ -4,3 +4,6 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 javac -d "$tmp" app/src/main/java/com/jbatomic/sms/BoundedInput.java tests/BoundedInputTest.java
 java -cp "$tmp" com.jbatomic.sms.BoundedInputTest
+
+javac -d "$tmp" app/src/main/java/com/jbatomic/sms/AddressIdentity.java tests/AddressIdentityTest.java
+java -cp "$tmp" com.jbatomic.sms.AddressIdentityTest
