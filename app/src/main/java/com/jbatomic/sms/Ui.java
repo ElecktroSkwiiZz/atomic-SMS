@@ -75,6 +75,13 @@ final class Ui {
                 else if(index==16){c.drawRoundRect(3,3,21,21,3,3,paint);c.drawLine(7,12,11,16,paint);c.drawLine(11,16,18,8,paint);}
                 else if(index==18){c.drawLine(12,4,12,20,paint);c.drawLine(6,14,12,20,paint);c.drawLine(18,14,12,20,paint);}
                 else if(index==19){c.drawCircle(12,12,9,paint);c.drawLine(12,6,12,12,paint);c.drawLine(12,12,16,14,paint);}
+                else if(index==20){c.drawRoundRect(3,3,21,21,3,3,paint);c.drawCircle(8,8,2,paint);c.drawLine(4,17,10,11,paint);c.drawLine(10,11,14,15,paint);c.drawLine(14,15,17,12,paint);c.drawLine(17,12,21,16,paint);}
+                else if(index==21){c.drawRoundRect(3,6,21,20,3,3,paint);c.drawLine(8,6,10,3,paint);c.drawLine(10,3,14,3,paint);c.drawLine(14,3,16,6,paint);c.drawCircle(12,13,4,paint);}
+                else if(index==22){c.drawRoundRect(2,4,22,20,3,3,paint);paint.setStyle(android.graphics.Paint.Style.FILL);paint.setTextSize(8);paint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);paint.setTextAlign(android.graphics.Paint.Align.CENTER);c.drawText("GIF",12,15,paint);}
+                else if(index==23){c.drawRoundRect(3,3,21,21,5,5,paint);c.drawCircle(9,9,0.8f,paint);c.drawCircle(15,9,0.8f,paint);c.drawArc(7,10,17,17,0,180,false,paint);}
+                else if(index==24){c.drawRoundRect(5,3,19,21,2,2,paint);c.drawLine(8,9,16,9,paint);c.drawLine(8,13,16,13,paint);c.drawLine(8,17,14,17,paint);}
+                else if(index==25){c.drawRoundRect(9,3,15,15,3,3,paint);c.drawArc(5,7,19,19,0,180,false,paint);c.drawLine(12,19,12,22,paint);c.drawLine(8,22,16,22,paint);}
+                else if(index==26){c.drawRoundRect(3,5,16,19,3,3,paint);c.drawLine(16,10,21,6,paint);c.drawLine(21,6,21,18,paint);c.drawLine(21,18,16,14,paint);}
                 else if(index==17){c.drawLine(5,5,19,19,paint);c.drawLine(19,5,5,19,paint);}
                 else if(index==8){c.drawRoundRect(6,5,18,17,5,5,paint);c.drawLine(4,17,20,17,paint);c.drawArc(9,17,15,22,0,180,false,paint);}
                 else{c.drawCircle(12,12,6,paint);c.drawCircle(12,12,2,paint);for(int i=0;i<8;i++){double v=i*Math.PI/4;c.drawLine(12+(float)Math.cos(v)*6.5f,12+(float)Math.sin(v)*6.5f,12+(float)Math.cos(v)*9.5f,12+(float)Math.sin(v)*9.5f,paint);}}

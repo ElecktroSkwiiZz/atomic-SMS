@@ -25,3 +25,6 @@ Immediate send by tap; long press schedules text SMS with an explicit date/time 
 
 ## 0.5.5-alpha
 Floating return-to-latest button while reading older messages. Local bounded image/video thumbnail previews, with attachment-opening fallback. Scheduled SMS indicator in the chat and matching existing inbox rows; the scheduled list remains accessible in settings. Android MessagingStyle notifications retain up to six messages per sender/SIM, show a local initial avatar, and preserve private lock-screen content. No remote preview or new permissions.
+
+## 0.5.8-alpha
+Inline themed media/emoji panel with local GIF and sticker selection (PNG/WebP), Android photo picker with document fallback, full-size camera output before MMS compression, larger aspect-ratio previews, and six adaptive launcher icons. A single supported media attachment can be selected; GIF/sticker catalogues, arbitrary file types, and an integrated camera/editor are not included. Launcher aliases preserve the SMS-role activity; existing manually pinned launcher shortcuts may need to be recreated after the upgrade. No new permissions or paid services.
