@@ -129,12 +129,13 @@ final class Messages {
         try{mgr.sendMultipartTextMessage(address,null,parts,callbacks,null);}
         catch(Exception e){ContentValues fail=new ContentValues();fail.put("type",5);c.getContentResolver().update(row,fail,null,null);state.edit().remove(row.toString()+":remaining").apply();throw e;}
     }
-    static void sendMms(Context c,String address,String body,int sub,Uri image)throws Exception{
+    static void sendMms(Context c,String address,String body,int sub,Uri image,String subject)throws Exception{
         if(!role(c)||!SubscriptionManager.isValidSubscriptionId(sub))throw new IllegalStateException("Default app and SIM required");
         com.klinker.android.send_message.Settings s=new com.klinker.android.send_message.Settings();s.setUseSystemSending(true);s.setSubscriptionId(sub);
         com.klinker.android.send_message.Message message=new com.klinker.android.send_message.Message(body,address);
-        if(image!=null){android.graphics.ImageDecoder.Source source=android.graphics.ImageDecoder.createSource(c.getContentResolver(),image);
-            android.graphics.Bitmap b=android.graphics.ImageDecoder.decodeBitmap(source,(decoder,info,src)->{int w=info.getSize().getWidth(),h=info.getSize().getHeight();int sample=Math.max(1,(Math.max(w,h)+1023)/1024);decoder.setTargetSampleSize(sample);decoder.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);});message.setImage(b);}
+        if(subject!=null&&!subject.isEmpty())message.setSubject(subject);
+        if(image!=null){String mime=c.getContentResolver().getType(image);if(mime!=null&&(mime.equals("image/gif")||mime.startsWith("audio/")||mime.startsWith("video/"))){try(java.io.InputStream in=c.getContentResolver().openInputStream(image)){if(in==null)throw new java.io.IOException("Attachment unavailable");byte[] bytes=BoundedInput.read(in,1024*1024+1);if(bytes.length>1024*1024)throw new java.io.IOException("Attachment exceeds 1 MB");message.setMedia(bytes,mime);}}else{android.graphics.ImageDecoder.Source source=android.graphics.ImageDecoder.createSource(c.getContentResolver(),image);
+            android.graphics.Bitmap b=android.graphics.ImageDecoder.decodeBitmap(source,(decoder,info,src)->{int w=info.getSize().getWidth(),h=info.getSize().getHeight();int sample=Math.max(1,(Math.max(w,h)+1023)/1024);decoder.setTargetSampleSize(sample);decoder.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);});message.setImage(b);}}
         new com.klinker.android.send_message.Transaction(c,s).sendNewMessage(message);
     }
 }
