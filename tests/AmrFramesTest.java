@@ -1,0 +1,2 @@
+package com.jbatomic.sms;
+public final class AmrFramesTest{public static void main(String[] args){byte[] b=new byte[6+32*10];byte[] h={35,33,65,77,82,10};System.arraycopy(h,0,b,0,h.length);for(int i=6;i<b.length;i+=32)b[i]=60;if(!AmrFrames.valid(b))throw new AssertionError("valid frames");if(AmrFrames.valid(java.util.Arrays.copyOf(b,b.length-1)))throw new AssertionError("truncated");b[6]=(byte)0x80;if(AmrFrames.valid(b))throw new AssertionError("invalid header");if(AmrFrames.valid(h))throw new AssertionError("empty");System.out.println("AMR validation tests passed");}}

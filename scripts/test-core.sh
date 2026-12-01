@@ -22,3 +22,6 @@ java -cp "$tmp" com.jbatomic.sms.MessageHintsTest
 
 javac -d "$tmp" app/src/main/java/com/jbatomic/sms/BackupCrypto.java tests/BackupCryptoTest.java
 java -cp "$tmp" com.jbatomic.sms.BackupCryptoTest
+
+javac -d "$tmp" app/src/main/java/com/jbatomic/sms/AmrFrames.java tests/AmrFramesTest.java
+java -cp "$tmp" com.jbatomic.sms.AmrFramesTest
