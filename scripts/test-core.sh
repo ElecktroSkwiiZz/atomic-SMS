@@ -10,3 +10,6 @@ java -cp "$tmp" com.jbatomic.sms.AddressIdentityTest
 
 javac -d "$tmp" app/src/main/java/com/jbatomic/sms/ScrollAnchor.java tests/ScrollAnchorTest.java
 java -cp "$tmp" com.jbatomic.sms.ScrollAnchorTest
+
+javac -d "$tmp" app/src/main/java/com/jbatomic/sms/MmsPreviewMatch.java tests/MmsPreviewMatchTest.java
+java -cp "$tmp" com.jbatomic.sms.MmsPreviewMatchTest

@@ -13,7 +13,7 @@ final class Messages {
     static final Uri SMS=Telephony.Sms.CONTENT_URI, MMS=Telephony.Mms.CONTENT_URI;
     static final int ALL=-2, UNKNOWN=-1;
     static final class Item {
-        long id,date; int sub,type; String address,body,name="",line=""; boolean mms,read;
+        long id,date; int sub,type; String address,body,name="",line=""; boolean mms,read,localPreview;
         final List<Uri> parts=new ArrayList<>();
         Uri uri(){return ContentUris.withAppendedId(mms?MMS:SMS,id);}
         boolean outgoing(){return type!=1;}
@@ -177,6 +177,7 @@ final class Messages {
         try{mgr.sendMultipartTextMessage(address,null,parts,callbacks,null);}
         catch(Exception e){ContentValues fail=new ContentValues();fail.put("type",5);c.getContentResolver().update(row,fail,null,null);state.edit().remove(row.toString()+":remaining").apply();throw e;}
     }
+    static long latestMmsId(Context c){try(Cursor x=c.getContentResolver().query(MMS,new String[]{"_id"},null,null,"_id DESC")){return x==null?-1:x.moveToFirst()?x.getLong(0):0;}catch(RuntimeException e){return -1;}}
     static void sendMms(Context c,String address,String body,int sub,Uri image,String subject)throws Exception{
         if(!role(c)||!SubscriptionManager.isValidSubscriptionId(sub))throw new IllegalStateException("Default app and SIM required");
         com.klinker.android.send_message.Settings s=new com.klinker.android.send_message.Settings();s.setUseSystemSending(true);s.setSubscriptionId(sub);

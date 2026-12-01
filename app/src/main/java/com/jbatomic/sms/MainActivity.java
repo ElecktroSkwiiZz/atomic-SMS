@@ -23,6 +23,31 @@ public final class MainActivity extends Activity {
     private final ContentObserver observer=new ContentObserver(handler){@Override public void onChange(boolean self){handler.removeCallbacks(reload);handler.postDelayed(reload,300);}};
     private AppUpdates updates;
     private List<Messages.Item> data=Collections.emptyList();
+    // UI-only outbox previews. Never insert synthetic MMS into the Telephony provider.
+    private final List<PendingMms> pendingMms=new ArrayList<>();
+    private long nextPreviewId=-1;
+    private static final class PendingMms {
+        final Messages.Item item;final String expectedBody;long floor=-1,started;boolean submitted=false,uncertain=false;
+        PendingMms(Messages.Item item,String expectedBody){this.item=item;this.expectedBody=expectedBody;this.started=item.date;}
+    }
+    private static List<Messages.Item> mergePartialHistory(List<Messages.Item> previous,List<Messages.Item> partial){
+        Map<Long,Messages.Item> merged=new HashMap<>();for(Messages.Item m:previous)merged.put(m.id*2+(m.mms?1:0),m);for(Messages.Item m:partial)merged.put(m.id*2+(m.mms?1:0),m);
+        ArrayList<Messages.Item> result=new ArrayList<>(merged.values());result.sort((x,y)->Long.compare(y.date,x.date));return result;
+    }
+    private void reconcilePreviews(){
+        if(pendingMms.isEmpty())return;
+        Set<Long> claimed=new HashSet<>();Iterator<PendingMms> iterator=pendingMms.iterator();
+        while(iterator.hasNext()){PendingMms p=iterator.next();if(p.floor<0)continue;Messages.Item candidate=null;int count=0;
+            for(Messages.Item real:byAddress.getOrDefault(p.item.identity(),Collections.emptyList())){
+                if(!real.mms||!real.outgoing()||claimed.contains(real.id))continue;
+                if(!MmsPreviewMatch.matches(p.floor,p.started,p.item.identity(),p.item.sub,p.expectedBody,!p.item.parts.isEmpty(),real.id,real.date,real.identity(),real.sub,real.body,!real.parts.isEmpty()))continue;
+                candidate=real;count++;
+            }
+            if(count==1){claimed.add(candidate.id);iterator.remove();}
+        }
+    }
+    private String previewStatus(Messages.Item m){for(PendingMms p:pendingMms)if(p.item==m)return p.uncertain?t("Envoi à vérifier","Check sending"):p.submitted?t("Transmis · synchronisation…","Submitted · syncing…"):t("Envoi en cours…","Sending…");return t("Envoi en cours…","Sending…");}
+    private void previewActions(Messages.Item m){for(PendingMms p:pendingMms)if(p.item==m){AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(previewStatus(m)).setMessage(t("Cet aperçu est temporaire. Vérifiez l’historique avant de renvoyer le MMS.","This preview is temporary. Check your history before resending the MMS.")).setPositiveButton(t("Actualiser","Refresh"),(d,w)->load()).setNegativeButton(android.R.string.cancel,null);if(p.uncertain)dialog.setNeutralButton(t("Masquer l’aperçu","Hide preview"),(d,w)->{pendingMms.remove(p);render();});dialog.show();return;}}
     private Map<String,List<Messages.Item>> byAddress=Collections.emptyMap();
     private final Map<String,ScrollAnchor> inboxPositions=new HashMap<>();
     private String visibleInboxScope="",activeAddress="";private boolean inboxMoving=false,chatMoving=false,inboxDirty=false,chatDirty=false;
@@ -57,12 +82,12 @@ public final class MainActivity extends Activity {
         if(!permission(Manifest.permission.READ_SMS)){generation++;if(historySignal!=null)historySignal.cancel();loading=false;failure=t("Accès SMS non autorisé","SMS access not granted");data=Collections.emptyList();byAddress=Collections.emptyMap();render();return;}
         if(loading){reloadNeeded=true;return;}
         final int g=++generation;loading=true;failure="";reloadNeeded=false;render();
-        final CancellationSignal signal=new CancellationSignal();historySignal=signal;
+        final CancellationSignal signal=new CancellationSignal();historySignal=signal;final List<Messages.Item> prior=new ArrayList<>(data);
         armDeadline(g,signal);
         historyWorker.execute(()->{
-            try{Messages.loadHistory(this,signal,(result,finished,warning)->{Map<String,List<Messages.Item>> indexed=index(result);runOnUiThread(()->{
+            try{Messages.loadHistory(this,signal,(result,finished,warning)->{List<Messages.Item> visible=finished&&warning.isEmpty()?result:mergePartialHistory(prior,result);Map<String,List<Messages.Item>> indexed=index(visible);runOnUiThread(()->{
                 if(g!=generation||isDestroyed()||signal.isCanceled())return;
-                data=result;byAddress=indexed;failure=warning;
+                data=visible;byAddress=indexed;failure=warning;reconcilePreviews();
                 if(finished){finishHistory(g,false);}else{armDeadline(g,signal);render();}
             });});}
             catch(RuntimeException e){runOnUiThread(()->{if(g!=generation||isDestroyed())return;failure=e instanceof SecurityException?t("Accès à l’historique refusé par Android","Android denied history access"):t("Lecture interrompue ; réessayez depuis Migration","Reading interrupted; retry from Migration");finishHistory(g,true);});}
@@ -251,7 +276,7 @@ public final class MainActivity extends Activity {
         if(chatMoving){chatDirty=true;return;}
         List<Messages.Item> thread=new ArrayList<>();for(Messages.Item m:chatItems())if(matchesChat(m))thread.add(m);
         if(chatHeading!=null){for(Messages.Item m:thread){if(!m.name.isEmpty()&&!m.name.equals(m.address)){cachedChatName=m.name;chatHeading.setText(m.name);break;}}}
-        Collections.reverse(thread);
+        Collections.reverse(thread);if(!chatFromTrash){for(PendingMms p:pendingMms)if(matchesChat(p.item))thread.add(p.item);thread.sort(Comparator.comparingLong(x->x.date));}
         boolean bottom=chatAdapter.rows.isEmpty()||!chatList.canScrollVertically(1);
         int first=chatList.getFirstVisiblePosition(),offset=chatList.getChildCount()==0?0:chatList.getChildAt(0).getTop()-chatList.getPaddingTop();
         String anchor=first>=0&&first<chatAdapter.rows.size()?chatAdapter.rows.get(first).uri().toString():null;
@@ -273,7 +298,7 @@ public final class MainActivity extends Activity {
     private void markThreadRead(List<Messages.Item> thread){
         if(!Messages.role(this))return;
         ArrayList<Messages.Item> pending=new ArrayList<>();
-        for(Messages.Item m:thread){if(!m.read&&readPending.add(m.uri().toString()))pending.add(m);}
+        for(Messages.Item m:thread){if(!m.localPreview&&!m.read&&readPending.add(m.uri().toString()))pending.add(m);}
         if(pending.isEmpty())return;
         worker.execute(()->{
             Set<String> success=new HashSet<>();
@@ -291,7 +316,7 @@ public final class MainActivity extends Activity {
             Holder(){root=Ui.column(MainActivity.this);date=Ui.text(MainActivity.this,"",12,Ui.MUTED,true);Ui.center(date);date.setPadding(0,dp(10),0,dp(5));root.addView(date);row=Ui.row(MainActivity.this);root.addView(row,new LinearLayout.LayoutParams(-1,-2));bubble=Ui.column(MainActivity.this);bubble.setPadding(dp(12),dp(7),dp(12),dp(7));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.setMargins(0,dp(5),0,dp(5));row.addView(bubble,lp);body=Ui.text(MainActivity.this,"",15,Ui.TEXT,false);body.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels*.70f));body.setTextIsSelectable(false);bubble.addView(body);stamp=Ui.text(MainActivity.this,"",10,Ui.MUTED,false);stamp.setGravity(Gravity.END);attachments=Ui.column(MainActivity.this);bubble.addView(attachments);bubble.addView(stamp);root.setTag(this);}
         }
         public View getView(int p,View old,android.view.ViewGroup parent){Holder h=old==null?new Holder():(Holder)old.getTag();Messages.Item m=rows.get(p);String day=dayFormat.format(new Date(m.date));h.date.setText(day);h.date.setVisibility(p==0||!day.equals(dayFormat.format(new Date(rows.get(p-1).date)))?View.VISIBLE:View.GONE);
-            int color=m.outgoing()?sentColor:Ui.PANEL;h.row.setGravity(m.outgoing()?Gravity.END:Gravity.START);h.bubble.setBackground(Ui.shape(MainActivity.this,color,Ui.rounding));h.bubble.setPadding(dp(m.parts.isEmpty()?12:6),dp(m.parts.isEmpty()?7:6),dp(m.parts.isEmpty()?12:6),dp(6));h.body.setPadding(dp(m.parts.isEmpty()?0:6),0,dp(m.parts.isEmpty()?0:6),0);h.body.setTextColor(Ui.foreground(color));h.body.setText(m.body);h.bubble.setOnLongClickListener(v->{messageActions(m);return true;});h.body.setOnLongClickListener(v->{messageActions(m);return true;});h.body.setVisibility(m.body.isEmpty()||(!m.parts.isEmpty()&&(m.body.equals("Pièce jointe MMS")||m.body.equals("MMS attachment")))?View.GONE:View.VISIBLE);h.stamp.setTextColor(Ui.foreground(color));h.stamp.setText((getSharedPreferences("starred_messages",0).getBoolean(starKey(m),false)?"★  ":"")+clock.format(new Date(m.date))+(allHistory?" · "+m.line:"")+(m.type==5?" · "+t("Échec","Failed"):m.type==4?" · "+t("Envoi…","Sending…"):""));
+            int color=m.outgoing()?sentColor:Ui.PANEL;h.row.setGravity(m.outgoing()?Gravity.END:Gravity.START);h.bubble.setBackground(Ui.shape(MainActivity.this,color,Ui.rounding));h.bubble.setPadding(dp(m.parts.isEmpty()?12:6),dp(m.parts.isEmpty()?7:6),dp(m.parts.isEmpty()?12:6),dp(6));h.body.setPadding(dp(m.parts.isEmpty()?0:6),0,dp(m.parts.isEmpty()?0:6),0);h.body.setTextColor(Ui.foreground(color));h.body.setText(m.body);h.bubble.setOnLongClickListener(v->{if(m.localPreview)previewActions(m);else messageActions(m);return true;});h.body.setOnLongClickListener(v->{if(m.localPreview)previewActions(m);else messageActions(m);return true;});h.body.setVisibility(m.body.isEmpty()||(!m.parts.isEmpty()&&(m.body.equals("Pièce jointe MMS")||m.body.equals("MMS attachment")))?View.GONE:View.VISIBLE);h.stamp.setTextColor(Ui.foreground(color));h.stamp.setText(m.localPreview?"◷ "+previewStatus(m):(getSharedPreferences("starred_messages",0).getBoolean(starKey(m),false)?"★  ":"")+clock.format(new Date(m.date))+(allHistory?" · "+m.line:"")+(m.type==5?" · "+t("Échec","Failed"):m.type==4?" · "+t("Envoi…","Sending…"):""));
             h.attachments.removeAllViews();h.attachments.setVisibility(m.parts.isEmpty()?View.GONE:View.VISIBLE);
             for(Uri part:m.parts)MediaPreview.add(MainActivity.this,h.attachments,part,false,()->openMedia(part));return h.root;
         }
@@ -422,11 +447,26 @@ public final class MainActivity extends Activity {
     private void send(){
         if(!readyToSend())return;
         final String recipient=address,body=draft,obj=subject;final int line=sub;final Uri photo=image;final boolean mms=photo!=null||!obj.isEmpty();
-        submitting=true;clearComposer();
+        submitting=true;if(mms){sendMmsWithPreview(recipient,body,line,photo,obj);return;}clearComposer();
         worker.execute(()->{try{
-            if(mms)Messages.sendMms(this,recipient,body,line,photo,obj);else Messages.send(this,recipient,body,line);
+            Messages.send(this,recipient,body,line);
             runOnUiThread(()->{submitting=false;if(!isDestroyed())load();});
         }catch(Exception e){runOnUiThread(()->{submitting=false;if(isDestroyed())return;saveDraft();if("chat".equals(page)&&recipient.equals(address)&&line==sub&&draft.isEmpty()&&image==null&&subject.isEmpty()){draft=body;image=photo;subject=obj;show();}else new AlertDialog.Builder(this).setTitle(t("Échec de l’envoi","Send failed")).setMessage(body).setPositiveButton(t("Copier le texte","Copy text"),(d,w)->getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("SMS",body))).setNegativeButton(android.R.string.cancel,null).show();Ui.toast(this,t("Échec de l’envoi","Send failed"));});}});
+    }
+    private void sendMmsWithPreview(String recipient,String body,int line,Uri photo,String obj){
+        Messages.Item item=new Messages.Item();item.localPreview=true;item.mms=true;item.read=true;item.id=nextPreviewId--;item.type=4;item.date=System.currentTimeMillis();item.sub=line;item.address=recipient;item.name=chatName();item.line=Messages.simLabel(this,line);item.body=body;if(photo!=null)item.parts.add(photo);
+        String expected=obj.isEmpty()?body:body.isEmpty()?obj:obj+"\n"+body;PendingMms pending=new PendingMms(item,expected);pendingMms.add(pending);
+        if(!allHistory&&historySub!=line)historySub=line;
+        clearComposer();jumpToLatest();
+        worker.execute(()->{
+            long floor=Messages.latestMmsId(this);long started=System.currentTimeMillis();
+            runOnUiThread(()->{if(!isDestroyed()){pending.floor=floor;pending.started=started;}});
+            boolean submitted=false;try{Messages.sendMms(this,recipient,body,line,photo,obj);submitted=true;}catch(Exception ignored){}
+            final boolean ok=submitted;
+            runOnUiThread(()->{submitting=false;if(isDestroyed())return;pending.submitted=ok;pending.uncertain=!ok;reconcilePreviews();if(!ok)Ui.toast(this,t("Envoi MMS à vérifier : aucun renvoi automatique","Check MMS sending: no automatic retry"));render();load();
+                if(ok)handler.postDelayed(()->{if(!isDestroyed()&&pendingMms.contains(pending)){pending.uncertain=true;render();load();}},30000);
+            });
+        });
     }
     private void scheduleMessage(){
         if(!readyToSend())return;
