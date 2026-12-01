@@ -9,7 +9,9 @@ import java.util.*;
 final class Backup {
     private static final int MAX_BYTES=64*1024*1024, MAX_ROWS=200000;
     static int exportSms(Context c,Uri u)throws Exception{
-        int n=0;try(OutputStream out=c.getContentResolver().openOutputStream(u,"wt");Cursor x=c.getContentResolver().query(Messages.SMS,null,null,null,"date ASC")){
+        try(OutputStream out=c.getContentResolver().openOutputStream(u,"wt")){if(out==null)throw new IOException("Storage unavailable");return exportSms(c,out);}}
+    static int exportSms(Context c,OutputStream out)throws Exception{
+        int n=0;try(Cursor x=c.getContentResolver().query(Messages.SMS,null,null,null,"date ASC")){
             if(out==null||x==null)throw new IOException("Storage unavailable");
             XmlSerializer s=Xml.newSerializer();s.setOutput(out,"UTF-8");s.startDocument("UTF-8",true);s.startTag(null,"smses");s.attribute(null,"count",String.valueOf(x.getCount()));
             while(x.moveToNext()){s.startTag(null,"sms");for(String col:new String[]{"address","body","date","date_sent","type","read","status","sub_id"})s.attribute(null,col,Messages.str(x,col));s.endTag(null,"sms");n++;}
@@ -20,7 +22,9 @@ final class Backup {
     static int importSms(Context c,Uri u)throws Exception{
         if(!Messages.role(c))throw new SecurityException("Default SMS role required");
         byte[] raw;try(InputStream in=c.getContentResolver().openInputStream(u)){if(in==null)throw new IOException();raw=BoundedInput.read(in,MAX_BYTES+1);}
-        if(raw.length>MAX_BYTES)throw new IOException("Backup too large");
+        return importSms(c,raw);}
+    static int importSms(Context c,byte[] raw)throws Exception{
+        if(!Messages.role(c))throw new SecurityException("Default SMS role required");if(raw.length>MAX_BYTES)throw new IOException("Backup too large");
         XmlPullParser p=Xml.newPullParser();p.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL,false);p.setInput(new ByteArrayInputStream(raw),"UTF-8");
         List<ContentValues> rows=new ArrayList<>();boolean root=false;
         for(int event=p.getEventType();event!=XmlPullParser.END_DOCUMENT;event=p.nextToken()){

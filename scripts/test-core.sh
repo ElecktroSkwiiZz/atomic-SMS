@@ -19,3 +19,6 @@ java -cp "$tmp" com.jbatomic.sms.MediaSignatureTest
 
 javac -d "$tmp" app/src/main/java/com/jbatomic/sms/MessageHints.java tests/MessageHintsTest.java
 java -cp "$tmp" com.jbatomic.sms.MessageHintsTest
+
+javac -d "$tmp" app/src/main/java/com/jbatomic/sms/BackupCrypto.java tests/BackupCryptoTest.java
+java -cp "$tmp" com.jbatomic.sms.BackupCryptoTest

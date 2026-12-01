@@ -18,7 +18,7 @@ final class MediaPreview {
         int width=Math.min(Ui.dp(a,draft?250:340),Math.round(a.getResources().getDisplayMetrics().widthPixels*(draft?.65f:.71f)));int maxH=Ui.dp(a,draft?Math.max(85,Math.min(164,a.getResources().getConfiguration().screenHeightDp/4)):320);
         ImageView thumb=new ImageView(a);thumb.setScaleType(ImageView.ScaleType.FIT_CENTER);thumb.setVisibility(View.GONE);card.addView(thumb,new FrameLayout.LayoutParams(width,Math.min(maxH,width),Gravity.CENTER));
         TextView label=Ui.text(a,Ui.t("Pièce jointe · ouvrir","Attachment · open"),13,Ui.foreground(Ui.PANEL),true);label.setPadding(Ui.dp(a,12),Ui.dp(a,12),Ui.dp(a,12),Ui.dp(a,12));card.addView(label,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));card.setOnClickListener(v->open.run());card.setFocusable(true);card.setContentDescription(Ui.t("Ouvrir la pièce jointe","Open attachment"));
-        String key=uri.toString();Result existing=CACHE.get(key);if(existing!=null){bind(a,card,thumb,label,existing,width,maxH);return;}
+        String key=uri.toString();Result existing=CACHE.get(key);if(existing!=null){bind(a,card,thumb,label,existing,width,maxH);if("gif".equals(existing.kind))GifPlayback.install(a,thumb,label,uri,existing.bitmap);return;}
         android.content.Context c=a.getApplicationContext();EXEC.execute(()->{
             Bitmap bitmap=null;String kind="file";
             try{String mime=c.getContentResolver().getType(uri);if(mime!=null&&mime.startsWith("image/")){kind=mime.equals("image/gif")?"gif":"image";BitmapFactory.Options opt=new BitmapFactory.Options();opt.inJustDecodeBounds=true;try(InputStream in=c.getContentResolver().openInputStream(uri)){if(in!=null)BitmapFactory.decodeStream(in,null,opt);}if(opt.outWidth>0&&opt.outHeight>0){opt.inSampleSize=1;while(Math.max(opt.outWidth,opt.outHeight)/opt.inSampleSize>768)opt.inSampleSize*=2;opt.inJustDecodeBounds=false;try(InputStream in=c.getContentResolver().openInputStream(uri)){if(in!=null)bitmap=BitmapFactory.decodeStream(in,null,opt);}}}
@@ -26,7 +26,7 @@ final class MediaPreview {
                 else if(mime!=null&&mime.startsWith("audio/"))kind="audio";
             }catch(Exception ignored){}
             Result result=new Result(bitmap,kind);if(bitmap!=null||kind.equals("audio"))CACHE.put(key,result);
-            a.runOnUiThread(()->{if(!a.isDestroyed()&&card.isAttachedToWindow())bind(a,card,thumb,label,result,width,maxH);});
+            a.runOnUiThread(()->{if(!a.isDestroyed()&&card.isAttachedToWindow()){bind(a,card,thumb,label,result,width,maxH);if("gif".equals(result.kind))GifPlayback.install(a,thumb,label,uri,result.bitmap);}});
         });
     }
     private static void bind(Activity a,FrameLayout card,ImageView thumb,TextView label,Result result,int width,int maxH){
