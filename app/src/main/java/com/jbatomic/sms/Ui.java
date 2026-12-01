@@ -22,6 +22,7 @@ final class Ui {
     static boolean fr(){return java.util.Locale.getDefault().getLanguage().equals("fr");}
     static String t(String f,String e){return fr()?f:e;}
     static int dp(Activity a,int n){return Math.round(n*a.getResources().getDisplayMetrics().density);}
+    static void passiveRow(View v){v.setClickable(false);v.setLongClickable(false);v.setFocusable(false);if(v instanceof ViewGroup){ViewGroup group=(ViewGroup)v;group.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);for(int i=0;i<group.getChildCount();i++)passiveRow(group.getChildAt(i));}}
     static LinearLayout column(Activity a){LinearLayout l=new LinearLayout(a);l.setOrientation(LinearLayout.VERTICAL);return l;}
     static LinearLayout row(Activity a){LinearLayout l=new LinearLayout(a);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
     static GradientDrawable shape(Activity a,int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(a,radius));return d;}

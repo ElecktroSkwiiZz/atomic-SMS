@@ -1,0 +1,5 @@
+package com.jbatomic.sms;
+public final class MediaSignatureTest {
+    static void check(boolean b){if(!b)throw new AssertionError();}
+    public static void main(String[] args){byte[] gif="GIF89aabcdef".getBytes(java.nio.charset.StandardCharsets.US_ASCII);check(MediaSignature.matches("image/gif",gif,gif.length));check(!MediaSignature.matches("image/png",gif,gif.length));check(!MediaSignature.matches("image/gif",gif,5));byte[] png={(byte)137,80,78,71,13,10,26,10};check(MediaSignature.matches("image/png",png,8));check(!MediaSignature.matches("image/webp",png,8));byte[] webp="RIFFabcdWEBP".getBytes(java.nio.charset.StandardCharsets.US_ASCII);check(MediaSignature.matches("image/webp",webp,12));check(!MediaSignature.matches("image/webp",webp,11));check(MediaSignature.matches("image/jpeg",new byte[]{(byte)255,(byte)216,(byte)255},3));System.out.println("Media signature tests passed");}
+}
