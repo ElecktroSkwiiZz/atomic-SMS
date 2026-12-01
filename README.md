@@ -28,3 +28,7 @@ Floating return-to-latest button while reading older messages. Local bounded ima
 
 ## 0.5.8-alpha
 Inline themed media/emoji panel with local GIF and sticker selection (PNG/WebP), Android photo picker with document fallback, full-size camera output before MMS compression, larger aspect-ratio previews, and six adaptive launcher icons. A single supported media attachment can be selected; GIF/sticker catalogues, arbitrary file types, and an integrated camera/editor are not included. Launcher aliases preserve the SMS-role activity; existing manually pinned launcher shortcuts may need to be recreated after the upgrade. No new permissions or paid services.
+
+## 0.5.9-alpha
+Unicode Emoji 17.0 catalog (3,944 fully-qualified sequences) with categories, recent entries and English-name search. Rendering depends on Android's font. Rich keyboard content uses Android Commit Content for GIF/PNG/WebP/JPEG attachments; GIF search is provided by compatible keyboards, not by an embedded network catalogue. GIFs are limited to 1 MiB and carrier MMS limits. Message long-press actions: copy, quote as SMS text, share, information, local star. Conversation menu: pins, starred messages and shared media. Pins and stars are local metadata, not XML backup data. No new permissions or API fees.
+Unicode data: https://www.unicode.org/Public/17.0.0/emoji/emoji-test.txt, distributed under Unicode License v3 (see app/src/main/assets/UNICODE-LICENSE.txt).
