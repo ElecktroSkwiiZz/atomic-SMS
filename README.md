@@ -19,3 +19,6 @@ Keep previous messaging app installed. Disable its RCS before switching. Test re
 
 ## 0.4.0-alpha
 Local per-conversation/SIM archive: long press a conversation or use its menu. Archives never delete messages and remain archived even on incoming SMS; notifications are unchanged unless muted. Archive state is local and is not included in XML backups. New three-tab navigation; backup under Settings. Contacts are grouped by source account and starred status; SIM filtering uses existing SMS/MMS history, not SIM storage ownership.
+
+## 0.5.4-alpha
+Immediate send by tap; long press schedules text SMS with an explicit date/time and SIM. Android persisted JobScheduler jobs may be delayed; no exact alarm permission, no automatic retry after dispatch begins. Scheduled messages are local, can be cancelled before dispatch from Settings or inbox menu. MMS scheduling is not supported. Select-all includes all rows matching the current filter and is disabled during incomplete history loading. Archive state is committed in one transaction.
