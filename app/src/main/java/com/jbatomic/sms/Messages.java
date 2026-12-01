@@ -17,7 +17,9 @@ final class Messages {
         final List<Uri> parts=new ArrayList<>();
         Uri uri(){return ContentUris.withAppendedId(mms?MMS:SMS,id);}
         boolean outgoing(){return type!=1;}
-        String key(){return normalized(address)+"|"+sub;}
+        private String identity;
+        String identity(){if(identity==null)identity=normalized(address);return identity;}
+        String key(){return identity()+"|"+sub;}
     }
     static String normalized(String a){
         String region=Locale.getDefault().getCountry();if(region.isEmpty()&&"fr".equals(Locale.getDefault().getLanguage()))region="FR";
@@ -106,7 +108,7 @@ final class Messages {
         if(c.checkSelfPermission(android.Manifest.permission.READ_CONTACTS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return;
         int completed=0;boolean changed=false;
         for(Item item:list){
-            signal.throwIfCanceled();String key=normalized(item.address);
+            signal.throwIfCanceled();String key=item.identity();
             if(key.isEmpty()||names.containsKey(key)||!lookedUp.add(key)||!key.matches("\\+?[0-9]+"))continue;
             try(Cursor x=c.getContentResolver().query(Uri.withAppendedPath(android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI,Uri.encode(item.address)),new String[]{android.provider.ContactsContract.PhoneLookup.DISPLAY_NAME},null,null,null,signal)){
                 if(x!=null&&x.moveToFirst()){String label=x.getString(0);if(label!=null&&!label.isEmpty()){names.put(key,label);changed=true;}}
@@ -116,8 +118,8 @@ final class Messages {
         for(Item item:list)decorate(item,lines,names);
         if(changed)publish(list,progress,false,"");
     }
-    private static Item copyItem(Item m){Item n=new Item();n.id=m.id;n.date=m.date;n.sub=m.sub;n.type=m.type;n.address=m.address;n.body=m.body;n.name=m.name;n.line=m.line;n.mms=m.mms;n.read=m.read;n.parts.addAll(m.parts);return n;}
-    private static void decorate(Item m,Map<Integer,String> lines,Map<String,String> names){m.name=names.getOrDefault(normalized(m.address),m.address.isEmpty()?"?":m.address);m.line=lines.getOrDefault(m.sub,m.sub<0?Ui.t("SIM inconnue","Unknown SIM"):"SIM ID "+m.sub);}
+    private static Item copyItem(Item m){Item n=new Item();n.id=m.id;n.date=m.date;n.sub=m.sub;n.type=m.type;n.address=m.address;n.body=m.body;n.name=m.name;n.line=m.line;n.mms=m.mms;n.read=m.read;n.identity=m.identity();n.parts.addAll(m.parts);return n;}
+    private static void decorate(Item m,Map<Integer,String> lines,Map<String,String> names){m.name=names.getOrDefault(m.identity(),m.address.isEmpty()?"?":m.address);m.line=lines.getOrDefault(m.sub,m.sub<0?Ui.t("SIM inconnue","Unknown SIM"):"SIM ID "+m.sub);}
     private static void publish(List<Item> list,HistoryProgress progress,boolean finished,String warning){List<Item> snapshot=new ArrayList<>(list.size());for(Item item:list)snapshot.add(copyItem(item));snapshot.sort((a,b)->Long.compare(b.date,a.date));progress.accept(snapshot,finished,warning);}
     private static String historyAddress(Context c,long id,int box,android.os.CancellationSignal signal){
         List<String> numbers=new ArrayList<>();int wanted=box==1?137:151;

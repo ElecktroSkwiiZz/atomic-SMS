@@ -7,3 +7,6 @@ java -cp "$tmp" com.jbatomic.sms.BoundedInputTest
 
 javac -d "$tmp" app/src/main/java/com/jbatomic/sms/AddressIdentity.java tests/AddressIdentityTest.java
 java -cp "$tmp" com.jbatomic.sms.AddressIdentityTest
+
+javac -d "$tmp" app/src/main/java/com/jbatomic/sms/ScrollAnchor.java tests/ScrollAnchorTest.java
+java -cp "$tmp" com.jbatomic.sms.ScrollAnchorTest

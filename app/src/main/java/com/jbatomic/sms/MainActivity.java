@@ -23,13 +23,25 @@ public final class MainActivity extends Activity {
     private final ContentObserver observer=new ContentObserver(handler){@Override public void onChange(boolean self){handler.removeCallbacks(reload);handler.postDelayed(reload,300);}};
     private AppUpdates updates;
     private List<Messages.Item> data=Collections.emptyList();
-    private LinearLayout frame,content,list;EditText search;private EditText composer;private ScrollView chatScroll;
+    private Map<String,List<Messages.Item>> byAddress=Collections.emptyMap();
+    private final Map<String,ScrollAnchor> inboxPositions=new HashMap<>();
+    private String visibleInboxScope="",activeAddress="";private boolean inboxMoving=false,chatMoving=false,inboxDirty=false,chatDirty=false;
+    private final Set<String> readPending=new HashSet<>();
+    private String cachedChatName="";
+    private static Map<String,List<Messages.Item>> index(List<Messages.Item> items){Map<String,List<Messages.Item>> result=new HashMap<>();for(Messages.Item item:items)result.computeIfAbsent(item.identity(),k->new ArrayList<>()).add(item);return result;}
+    private String inboxScope(){return (trashView?"trash":archiveView?"archive":"inbox")+"|"+filter+"|"+unreadOnly+"|"+searchText;}
+    private void saveInboxPosition(){if(inbox==null||adapter==null||adapter.rows.isEmpty()||inbox.getChildCount()==0)return;int p=inbox.getFirstVisiblePosition();if(p>=0&&p<adapter.rows.size())inboxPositions.put(visibleInboxScope,new ScrollAnchor(adapter.rows.get(p).key(),p,inbox.getChildAt(0).getTop()-inbox.getPaddingTop()));}
+    private void restoreInboxPosition(){ScrollAnchor pos=inboxPositions.get(visibleInboxScope);if(pos==null||adapter.rows.isEmpty())return;List<String> keys=new ArrayList<>(adapter.rows.size());for(Messages.Item item:adapter.rows)keys.add(item.key());inbox.setSelectionFromTop(pos.resolve(keys),pos.offset);}
+    private List<Messages.Item> chatItems(){return byAddress.getOrDefault(activeAddress,Collections.emptyList());}
+    private void setChatAddress(String number){activeAddress=Messages.normalized(number);cachedChatName=number==null?"":number;for(Messages.Item item:chatItems()){if(!item.name.isEmpty()&&!item.name.equals(item.address)){cachedChatName=item.name;break;}}}
+    private String chatName(){return cachedChatName.isEmpty()?(address==null?"":address):cachedChatName;}
+    private LinearLayout frame,content;EditText search;private EditText composer;private ListView chatList;private ChatAdapter chatAdapter;
     private int filter=Messages.ALL,sub=Messages.UNKNOWN;private String address=null,page="home",draft="";
     private Uri image;private boolean observed=false;private int generation=0; private boolean loading=false, migrationRequested=false, permissionPending=false; private String failure=""; private TextView status; private ListView inbox; private InboxAdapter adapter; private boolean unreadOnly=false; private String searchText=""; private boolean archiveView=false, chatFromArchive=false; private ContactList contactsView; private int historySub=Messages.UNKNOWN;private boolean allHistory=false;private TextView chatHeading; private boolean trashView=false, chatFromTrash=false, selecting=false; private final Set<String> selected=new LinkedHashSet<>(); private LinearLayout selectionBar; private String subject=""; private boolean subjectVisible=false; private EditText subjectField;
     String t(String f,String e){return Ui.t(f,e);}
-    @Override public void onCreate(Bundle b){super.onCreate(b);updates=new AppUpdates(this);Messages.migrateIdentityPreferences(this);TrashStore.schedule(this);if(b!=null){page=b.getString("page","home");address=b.getString("address");sub=b.getInt("sub",-1);historySub=b.getInt("historySub",sub);allHistory=b.getBoolean("allHistory",false);filter=b.getInt("filter",Messages.ALL);archiveView=b.getBoolean("archiveView");trashView=b.getBoolean("trashView");chatFromTrash=b.getBoolean("chatFromTrash");subject=b.getString("subject","");subjectVisible=b.getBoolean("subjectVisible");chatFromArchive=b.getBoolean("chatFromArchive");draft=b.getString("draft","");migrationRequested=b.getBoolean("migration");setupActive=b.getBoolean("setupActive");setupStep=b.getInt("setupStep");permissionPending=b.getBoolean("permissionPending");image=b.getParcelable("image");}else handle(getIntent());show();if(!getSharedPreferences("onboarding",0).getBoolean("completed_v3",false)&&!setupActive){handler.post(this::beginSetup);}else if(setupActive&&!permissionPending){handler.post(this::nextSetup);}}
-    @Override protected void onSaveInstanceState(Bundle b){saveDraft();b.putString("page",page);b.putString("address",address);b.putInt("sub",sub);b.putInt("historySub",historySub);b.putBoolean("allHistory",allHistory);b.putInt("filter",filter);b.putBoolean("archiveView",archiveView);b.putBoolean("trashView",trashView);b.putBoolean("chatFromTrash",chatFromTrash);b.putString("subject",subject);b.putBoolean("subjectVisible",subjectVisible);b.putBoolean("chatFromArchive",chatFromArchive);b.putString("draft",draft);b.putBoolean("migration",migrationRequested);b.putBoolean("setupActive",setupActive);b.putInt("setupStep",setupStep);b.putBoolean("permissionPending",permissionPending);b.putParcelable("image",image);super.onSaveInstanceState(b);}
-    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);handle(i);show();}
+    @Override public void onCreate(Bundle b){super.onCreate(b);updates=new AppUpdates(this);Messages.migrateIdentityPreferences(this);TrashStore.schedule(this);if(b!=null){page=b.getString("page","home");address=b.getString("address");sub=b.getInt("sub",-1);historySub=b.getInt("historySub",sub);allHistory=b.getBoolean("allHistory",false);filter=b.getInt("filter",Messages.ALL);archiveView=b.getBoolean("archiveView");trashView=b.getBoolean("trashView");chatFromTrash=b.getBoolean("chatFromTrash");subject=b.getString("subject","");subjectVisible=b.getBoolean("subjectVisible");chatFromArchive=b.getBoolean("chatFromArchive");draft=b.getString("draft","");migrationRequested=b.getBoolean("migration");setupActive=b.getBoolean("setupActive");setupStep=b.getInt("setupStep");permissionPending=b.getBoolean("permissionPending");image=b.getParcelable("image");String scope=b.getString("inboxScope");String key=b.getString("inboxKey");if(scope!=null&&key!=null)inboxPositions.put(scope,new ScrollAnchor(key,b.getInt("inboxIndex"),b.getInt("inboxOffset")));searchText=b.getString("searchText","");unreadOnly=b.getBoolean("unreadOnly");}else handle(getIntent());setChatAddress(address);show();if(!getSharedPreferences("onboarding",0).getBoolean("completed_v3",false)&&!setupActive){handler.post(this::beginSetup);}else if(setupActive&&!permissionPending){handler.post(this::nextSetup);}}
+    @Override protected void onSaveInstanceState(Bundle b){saveDraft();saveInboxPosition();String scope=inboxScope();ScrollAnchor anchor=inboxPositions.get(scope);if(anchor!=null){b.putString("inboxScope",scope);b.putString("inboxKey",anchor.key);b.putInt("inboxIndex",anchor.index);b.putInt("inboxOffset",anchor.offset);}b.putString("searchText",searchText);b.putBoolean("unreadOnly",unreadOnly);b.putString("page",page);b.putString("address",address);b.putInt("sub",sub);b.putInt("historySub",historySub);b.putBoolean("allHistory",allHistory);b.putInt("filter",filter);b.putBoolean("archiveView",archiveView);b.putBoolean("trashView",trashView);b.putBoolean("chatFromTrash",chatFromTrash);b.putString("subject",subject);b.putBoolean("subjectVisible",subjectVisible);b.putBoolean("chatFromArchive",chatFromArchive);b.putString("draft",draft);b.putBoolean("migration",migrationRequested);b.putBoolean("setupActive",setupActive);b.putInt("setupStep",setupStep);b.putBoolean("permissionPending",permissionPending);b.putParcelable("image",image);super.onSaveInstanceState(b);}
+    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);saveInboxPosition();handle(i);setChatAddress(address);show();}
     private void handle(Intent i){
         if("open.thread".equals(i.getAction())||Intent.ACTION_SENDTO.equals(i.getAction())){chatFromTrash=false;chatFromArchive=false;archiveView=false;trashView=false;allHistory=true;draft="";image=null;subject="";subjectVisible=false;}
         if("open.thread".equals(i.getAction())){address=i.getStringExtra("address");if(address==null||address.isEmpty()){page="home";return;}sub=i.getIntExtra("sub",-1);historySub=sub;page="chat";}
@@ -42,17 +54,17 @@ public final class MainActivity extends Activity {
     boolean permission(String p){return checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED;}
     private void load(){
         if(setupActive||permissionPending)return;
-        if(!permission(Manifest.permission.READ_SMS)){generation++;if(historySignal!=null)historySignal.cancel();loading=false;failure=t("Accès SMS non autorisé","SMS access not granted");data=Collections.emptyList();render();return;}
+        if(!permission(Manifest.permission.READ_SMS)){generation++;if(historySignal!=null)historySignal.cancel();loading=false;failure=t("Accès SMS non autorisé","SMS access not granted");data=Collections.emptyList();byAddress=Collections.emptyMap();render();return;}
         if(loading){reloadNeeded=true;return;}
         final int g=++generation;loading=true;failure="";reloadNeeded=false;render();
         final CancellationSignal signal=new CancellationSignal();historySignal=signal;
         armDeadline(g,signal);
         historyWorker.execute(()->{
-            try{Messages.loadHistory(this,signal,(result,finished,warning)->runOnUiThread(()->{
+            try{Messages.loadHistory(this,signal,(result,finished,warning)->{Map<String,List<Messages.Item>> indexed=index(result);runOnUiThread(()->{
                 if(g!=generation||isDestroyed()||signal.isCanceled())return;
-                data=result;failure=warning;
+                data=result;byAddress=indexed;failure=warning;
                 if(finished){finishHistory(g,false);}else{armDeadline(g,signal);render();}
-            }));}
+            });});}
             catch(RuntimeException e){runOnUiThread(()->{if(g!=generation||isDestroyed())return;failure=e instanceof SecurityException?t("Accès à l’historique refusé par Android","Android denied history access"):t("Lecture interrompue ; réessayez depuis Migration","Reading interrupted; retry from Migration");finishHistory(g,true);});}
         });
     }
@@ -117,11 +129,11 @@ public final class MainActivity extends Activity {
         LinearLayout bar=Ui.row(this);bar.setPadding(dp(12),0,dp(4),0);bar.setBackground(Ui.shape(this,Ui.PANEL,18));root.addView(bar,new LinearLayout.LayoutParams(-1,dp(50)));
         bar.addView(Ui.navIcon(this,7,Ui.MUTED),new LinearLayout.LayoutParams(dp(21),dp(21)));search=new EditText(this);search.setSingleLine(true);search.setTextSize(15*Ui.scale);search.setTextColor(Ui.foreground(Ui.PANEL));search.setHintTextColor(Ui.MUTED);search.setHint(hint);search.setBackground(null);search.setPadding(dp(10),0,0,0);if(restore)search.setText(searchText);bar.addView(search,new LinearLayout.LayoutParams(0,-1,1));
         TextView clear=Ui.text(this,"×",24,Ui.MUTED,false);Ui.center(clear);clear.setContentDescription(t("Effacer","Clear"));bar.addView(clear,new LinearLayout.LayoutParams(dp(44),-1));clear.setVisibility(search.length()==0?View.GONE:View.VISIBLE);clear.setOnClickListener(v->search.setText(""));
-        search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int x,int c,int f){}public void onTextChanged(CharSequence s,int x,int b,int c){clear.setVisibility(s.length()==0?View.GONE:View.VISIBLE);if(restore)searchText=s.toString();changed.run();}public void afterTextChanged(android.text.Editable e){}});
+        search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int x,int c,int f){}public void onTextChanged(CharSequence s,int x,int b,int c){clear.setVisibility(s.length()==0?View.GONE:View.VISIBLE);if(restore){saveInboxPosition();searchText=s.toString();visibleInboxScope=inboxScope();}changed.run();}public void afterTextChanged(android.text.Editable e){}});
     }
     private void show(){
-        frame=Ui.frame(this);list=null;composer=null;inbox=null;adapter=null;status=null;migrationStatus=null;contactsView=null;selectionBar=null;subjectField=null;
-        if("chat".equals(page)){header(Messages.name(this,address),true);content=Ui.content(this,frame);chatScroll=(ScrollView)content.getParent();chat();return;}
+        saveInboxPosition();inboxMoving=false;chatMoving=false;inboxDirty=false;chatDirty=false;frame=Ui.frame(this);chatList=null;chatAdapter=null;composer=null;inbox=null;adapter=null;status=null;migrationStatus=null;contactsView=null;selectionBar=null;subjectField=null;
+        if("chat".equals(page)){header(chatName(),true);content=Ui.column(this);content.setPadding(dp(10),dp(2),dp(10),dp(2));frame.addView(content,new LinearLayout.LayoutParams(-1,0,1));chat();return;}
         if(!"home".equals(page)&&!"contacts".equals(page)){header("settings".equals(page)?t("Réglages","Settings"):"migration".equals(page)?t("Sauvegarde et restauration","Backup and restore"):"appearance".equals(page)?t("Apparence","Appearance"):"notifications".equals(page)?t("Notifications","Notifications"):"updates".equals(page)?t("Mises à jour","Updates"):t("Fonctions avancées","Advanced features"),!"settings".equals(page));content=Ui.content(this,frame);settings();nav(2);return;}
         header("home".equals(page)?(trashView?t("Corbeille","Trash"):archiveView?t("Archives","Archived"):"ATOMIC SMS"):t("Contacts","Contacts"),"home".equals(page)&&(archiveView||trashView));
         content=Ui.column(this);content.setPadding(dp(12),dp(6),dp(12),0);content.setFocusableInTouchMode(true);content.requestFocus();frame.addView(content,new LinearLayout.LayoutParams(-1,0,1));
@@ -136,15 +148,15 @@ public final class MainActivity extends Activity {
         for(SubscriptionInfo s:Messages.sims(this)){int id=s.getSubscriptionId();chip(chips,"SIM "+(s.getSimSlotIndex()+1)+(s.isEmbedded()?" • eSIM":""),filter==id,()->{filter=id;show();});}
         chip(chips,t("Filtres","Filters")+" ▾",false,this::chooseFilter);
         status=Ui.text(this,"",13,Ui.MUTED,false);status.setPadding(dp(6),dp(8),dp(6),dp(8));content.addView(status);
-        inbox=new ListView(this);inbox.setDivider(null);inbox.setCacheColorHint(android.graphics.Color.TRANSPARENT);inbox.setSelector(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));adapter=new InboxAdapter();inbox.setAdapter(adapter);content.addView(inbox,new LinearLayout.LayoutParams(-1,0,1));inbox.setOnItemClickListener((p,v,pos,id)->{Messages.Item item=adapter.rows.get(pos);if(selecting)toggleSelection(item);else open(item.address,item.sub);});inbox.setOnItemLongClickListener((p,v,pos,id)->{selecting=true;toggleSelection(adapter.rows.get(pos));return true;});selectionBar=Ui.column(this);content.addView(selectionBar);
+        visibleInboxScope=inboxScope();inbox=new ListView(this);inbox.setDivider(null);inbox.setCacheColorHint(android.graphics.Color.TRANSPARENT);inbox.setSelector(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));adapter=new InboxAdapter();inbox.setAdapter(adapter);content.addView(inbox,new LinearLayout.LayoutParams(-1,0,1));inbox.setOnItemClickListener((p,v,pos,id)->{Messages.Item item=adapter.rows.get(pos);if(selecting)toggleSelection(item);else open(item.address,item.sub);});inbox.setOnItemLongClickListener((p,v,pos,id)->{selecting=true;toggleSelection(adapter.rows.get(pos));return true;});selectionBar=Ui.column(this);content.addView(selectionBar);inbox.setOnScrollListener(new AbsListView.OnScrollListener(){public void onScroll(AbsListView v,int first,int visible,int total){}public void onScrollStateChanged(AbsListView v,int state){inboxMoving=state!=SCROLL_STATE_IDLE;if(!inboxMoving){saveInboxPosition();if(inboxDirty){inboxDirty=false;render();}}}});
         nav(0);render();
     }
-    void open(String a,int s){chatFromArchive=archiveView&&"home".equals(page);chatFromTrash=trashView&&"home".equals(page);historySub=s;allHistory=!chatFromArchive&&!chatFromTrash&&filter==Messages.ALL;subject="";subjectVisible=false;address=a;sub=s;draft="";image=null;page="chat";show();}
+    void open(String a,int s){saveInboxPosition();chatFromArchive=archiveView&&"home".equals(page);chatFromTrash=trashView&&"home".equals(page);historySub=s;allHistory=!chatFromArchive&&!chatFromTrash&&filter==Messages.ALL;subject="";subjectVisible=false;address=a;setChatAddress(a);sub=s;draft="";image=null;page="chat";show();}
     private void iconButton(LinearLayout row,int icon,String label,int color,Runnable action){
         android.widget.FrameLayout touch=new android.widget.FrameLayout(this);View glyph=Ui.navIcon(this,icon,color);android.widget.FrameLayout.LayoutParams gp=new android.widget.FrameLayout.LayoutParams(dp(23),dp(23),Gravity.CENTER);touch.addView(glyph,gp);row.addView(touch,new LinearLayout.LayoutParams(dp(44),dp(44)));touch.setContentDescription(label);touch.setFocusable(true);touch.setOnClickListener(v->action.run());
     }
     private void showTrash(){saveDraft();page="home";archiveView=false;trashView=true;selecting=false;selected.clear();filter=Messages.ALL;unreadOnly=false;searchText="";show();}
-    private void toggleSelection(Messages.Item item){if(!selected.add(item.key()))selected.remove(item.key());render();}
+    private void toggleSelection(Messages.Item item){if(!selected.add(item.key()))selected.remove(item.key());if(adapter!=null)adapter.notifyDataSetChanged();renderSelection();}
     private void renderSelection(){
         if(selectionBar==null)return;selectionBar.removeAllViews();selectionBar.setVisibility(selecting?View.VISIBLE:View.GONE);if(!selecting)return;
         LinearLayout row=Ui.row(this);selectionBar.addView(row);TextView count=Ui.text(this,selected.size()+" "+t("sélectionnées","selected"),14,Ui.TEXT,true);row.addView(count,new LinearLayout.LayoutParams(0,-2,1));
@@ -183,13 +195,31 @@ public final class MainActivity extends Activity {
     List<Messages.Item> history(){return data;}
     void contactOpen(String number,int line){if(line==Messages.ALL)line=SubscriptionManager.getDefaultSmsSubscriptionId();open(number,line);}
     private class InboxAdapter extends BaseAdapter {
-        final ArrayList<Messages.Item> rows=new ArrayList<>();public int getCount(){return rows.size();}public Object getItem(int p){return rows.get(p);}public long getItemId(int p){return p;}
+        final ArrayList<Messages.Item> rows=new ArrayList<>();
+        final Set<String> muted=new HashSet<>(),unread=new HashSet<>();
+        final Map<String,Long> stableIds=new HashMap<>();long nextId=1;
+        final DateFormat dateFormat=android.text.format.DateFormat.is24HourFormat(MainActivity.this)?new java.text.SimpleDateFormat("dd/MM HH:mm",Locale.getDefault()):DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT);
+        public int getCount(){return rows.size();}public Object getItem(int p){return rows.get(p);}
+        public boolean hasStableIds(){return true;}public long getItemId(int p){String key=rows.get(p).key();Long id=stableIds.get(key);if(id==null){id=nextId++;stableIds.put(key,id);}return id;}
+        class Holder {
+            LinearLayout wrap,row;TextView check,avatar,name,time,preview,meta;
+            Holder(){
+                wrap=Ui.column(MainActivity.this);wrap.setPadding(0,dp(1),0,dp(1));row=Ui.row(MainActivity.this);row.setPadding(dp(8),dp(8),dp(8),dp(8));wrap.addView(row,new LinearLayout.LayoutParams(-1,-2));
+                check=Ui.text(MainActivity.this,"",24,Ui.BLUE,true);Ui.center(check);row.addView(check,new LinearLayout.LayoutParams(dp(34),dp(44)));
+                avatar=Ui.text(MainActivity.this,"",20,Ui.foreground(Ui.mix(Ui.PANEL,Ui.BLUE)),true);Ui.center(avatar);avatar.setBackground(Ui.shape(MainActivity.this,Ui.mix(Ui.PANEL,Ui.BLUE),50));row.addView(avatar,new LinearLayout.LayoutParams(dp(42),dp(42)));
+                LinearLayout col=Ui.column(MainActivity.this);col.setPadding(dp(12),0,0,0);row.addView(col,new LinearLayout.LayoutParams(0,-2,1));LinearLayout top=Ui.row(MainActivity.this);col.addView(top);
+                name=Ui.text(MainActivity.this,"",16,Ui.TEXT,false);name.setSingleLine(true);name.setEllipsize(android.text.TextUtils.TruncateAt.END);top.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+                time=Ui.text(MainActivity.this,"",11,Ui.MUTED,false);top.addView(time);
+                preview=Ui.text(MainActivity.this,"",13,Ui.MUTED,false);preview.setMaxLines(1);preview.setEllipsize(android.text.TextUtils.TruncateAt.END);col.addView(preview);
+                meta=Ui.text(MainActivity.this,"",11,Ui.MUTED,false);col.addView(meta);wrap.setTag(this);
+            }
+        }
         public View getView(int p,View old,android.view.ViewGroup parent){
-            Messages.Item m=rows.get(p);LinearLayout wrap=Ui.column(MainActivity.this);wrap.setPadding(0,dp(1),0,dp(1));LinearLayout r=Ui.row(MainActivity.this);r.setBackground(Ui.shape(MainActivity.this,Ui.BG,12));r.setPadding(dp(8),dp(8),dp(8),dp(8));wrap.addView(r,new LinearLayout.LayoutParams(-1,-2));
-            if(selecting){TextView check=Ui.text(MainActivity.this,selected.contains(m.key())?"☑":"☐",24,selected.contains(m.key())?Ui.BLUE:Ui.MUTED,true);Ui.center(check);r.addView(check,new LinearLayout.LayoutParams(dp(34),dp(44)));}TextView avatar=Ui.text(MainActivity.this,m.name.isEmpty()?"?":m.name.substring(0,1).toUpperCase(Locale.ROOT),20,Ui.foreground(Ui.mix(Ui.PANEL,Ui.BLUE)),true);Ui.center(avatar);avatar.setBackground(Ui.shape(MainActivity.this,Ui.mix(Ui.PANEL,Ui.BLUE),50));r.addView(avatar,new LinearLayout.LayoutParams(dp(42),dp(42)));
-            LinearLayout col=Ui.column(MainActivity.this);col.setPadding(dp(12),0,0,0);r.addView(col,new LinearLayout.LayoutParams(0,-2,1));LinearLayout top=Ui.row(MainActivity.this);col.addView(top);
-            TextView name=Ui.text(MainActivity.this,m.name,16,Ui.TEXT,!m.read);name.setSingleLine(true);name.setEllipsize(android.text.TextUtils.TruncateAt.END);top.addView(name,new LinearLayout.LayoutParams(0,-2,1));TextView time=Ui.text(MainActivity.this,android.text.format.DateFormat.is24HourFormat(MainActivity.this)?new java.text.SimpleDateFormat("dd/MM HH:mm",Locale.getDefault()).format(new Date(m.date)):DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(new Date(m.date)),11,Ui.MUTED,false);top.addView(time);
-            TextView preview=Ui.text(MainActivity.this,(m.outgoing()?t("Vous : ","You: "):"")+(m.mms?"MMS · ":"")+m.body,13,Ui.MUTED,false);preview.setMaxLines(1);preview.setEllipsize(android.text.TextUtils.TruncateAt.END);col.addView(preview);TextView meta=Ui.text(MainActivity.this,m.line+(Messages.muted(MainActivity.this,m.address)?"  •  🔕":"")+(!m.read?"  •  ●":""),11,!m.read?Ui.BLUE:Ui.MUTED,false);col.addView(meta);return wrap;
+            Holder h=old==null?new Holder():(Holder)old.getTag();Messages.Item m=rows.get(p);boolean checked=selected.contains(m.key()),isUnread=unread.contains(m.key());
+            h.check.setVisibility(selecting?View.VISIBLE:View.GONE);h.check.setText(checked?"☑":"☐");h.check.setTextColor(checked?Ui.BLUE:Ui.MUTED);
+            h.avatar.setText(m.name.isEmpty()?"?":m.name.substring(0,1).toUpperCase(Locale.ROOT));h.name.setText(m.name);h.name.setTypeface(null,isUnread?android.graphics.Typeface.BOLD:android.graphics.Typeface.NORMAL);
+            h.time.setText(dateFormat.format(new Date(m.date)));h.preview.setText((m.outgoing()?t("Vous : ","You: "):"")+(m.mms?"MMS · ":"")+m.body);
+            h.meta.setText(m.line+(muted.contains(m.identity())?"  •  🔕":"")+(isUnread?"  •  ●":""));h.meta.setTextColor(isUnread?Ui.BLUE:Ui.MUTED);return h.wrap;
         }
     }
     private void contacts(){contactsView=new ContactList(this,content);contactsView.refresh();}
@@ -204,28 +234,57 @@ public final class MainActivity extends Activity {
         if(contactsView!=null)contactsView.update();
         if(migrationStatus!=null){int sms=0,mms=0;for(Messages.Item item:data){if(item.mms)mms++;else sms++;}migrationStatus.setText(sms+" SMS • "+mms+" MMS"+(loading?" · "+t("Lecture en cours…","Reading…"):failure.isEmpty()?"":" · "+failure));}
         if("home".equals(page)&&adapter!=null){
-            String q=searchText.toLowerCase(Locale.ROOT);Set<String> seen=new HashSet<>();Set<String> unread=new HashSet<>();for(Messages.Item m:data)if(!m.read)unread.add(m.key());adapter.rows.clear();
+            if(inboxMoving&&!selecting){inboxDirty=true;return;}saveInboxPosition();visibleInboxScope=inboxScope();
+            String q=searchText.toLowerCase(Locale.ROOT);Set<String> seen=new HashSet<>();Set<String> unread=adapter.unread;unread.clear();adapter.muted.clear();for(Map.Entry<String,?> entry:getSharedPreferences("mute",0).getAll().entrySet())if(Boolean.TRUE.equals(entry.getValue()))adapter.muted.add(entry.getKey());for(Messages.Item m:data)if(!m.read)unread.add(m.key());adapter.rows.clear();
             for(Messages.Item m:data){if(TrashStore.contains(this,m)!=trashView)continue;if(!trashView&&ArchiveStore.contains(this,m.address,m.sub)!=archiveView)continue;if(filter!=Messages.ALL&&m.sub!=filter)continue;if(unreadOnly&&!unread.contains(m.key()))continue;if(!q.isEmpty()&&!(m.name+" "+m.address+" "+m.body).toLowerCase(Locale.ROOT).contains(q))continue;if(seen.add(m.key()))adapter.rows.add(m);}
-            adapter.notifyDataSetChanged();renderSelection();status.setText(loading?(seen.size()+" "+t("conversations · synchronisation…","conversations · synchronizing…")):!failure.isEmpty()?failure:seen.isEmpty()?(data.isEmpty()?t("Aucun SMS/MMS trouvé · utilisez Migration","No SMS/MMS found · use Migration"):(trashView?t("Corbeille vide","Trash empty"):archiveView?t("Aucune conversation archivée","No archived conversations"):t("Aucun résultat","No results"))):seen.size()+" "+t("conversations","conversations"));return;
+            adapter.notifyDataSetChanged();restoreInboxPosition();renderSelection();status.setText(loading?(seen.size()+" "+t("conversations · synchronisation…","conversations · synchronizing…")):!failure.isEmpty()?failure:seen.isEmpty()?(data.isEmpty()?t("Aucun SMS/MMS trouvé · utilisez Migration","No SMS/MMS found · use Migration"):(trashView?t("Corbeille vide","Trash empty"):archiveView?t("Aucune conversation archivée","No archived conversations"):t("Aucun résultat","No results"))):seen.size()+" "+t("conversations","conversations"));return;
         }
-        if(list==null)return;int priorY=chatScroll==null?0:chatScroll.getScrollY();boolean atBottom=chatScroll==null||list.getChildCount()==0||!chatScroll.canScrollVertically(1);list.removeAllViews();
-        if("chat".equals(page)){
-            List<Messages.Item> thread=new ArrayList<>();for(Messages.Item m:data)if(matchesChat(m))thread.add(m);if(chatHeading!=null){for(Messages.Item m:thread){if(!m.name.isEmpty()&&!m.name.equals(m.address)){chatHeading.setText(m.name);break;}}}Collections.reverse(thread);String previousDay="";
-            for(Messages.Item m:thread){String day=DateFormat.getDateInstance(DateFormat.LONG).format(new Date(m.date));if(!day.equals(previousDay)){TextView date=Ui.text(this,day,12,Ui.MUTED,true);Ui.center(date);date.setPadding(0,dp(10),0,dp(5));list.addView(date);previousDay=day;}LinearLayout row=Ui.row(this);row.setGravity(m.outgoing()?Gravity.END:Gravity.START);list.addView(row,new LinearLayout.LayoutParams(-1,-2));LinearLayout bubble=Ui.column(this);bubble.setBackground(Ui.shape(this,m.outgoing()?chatColor():Ui.PANEL,20));bubble.setPadding(Ui.dp(this,12),Ui.dp(this,7),Ui.dp(this,12),Ui.dp(this,7));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.setMargins(0,Ui.dp(this,5),0,Ui.dp(this,5));row.addView(bubble,lp);TextView body=Ui.text(this,m.body,15,Ui.foreground(m.outgoing()?chatColor():Ui.PANEL),false);body.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels*.70f));body.setTextIsSelectable(true);bubble.addView(body);TextView stamp=Ui.text(this,android.text.format.DateFormat.getTimeFormat(this).format(new Date(m.date))+(allHistory?" · "+m.line:"")+(m.type==5?" · "+t("Échec","Failed"):m.type==4?" · "+t("Envoi…","Sending…"):""),10,Ui.foreground(m.outgoing()?chatColor():Ui.PANEL),false);stamp.setGravity(Gravity.END);bubble.addView(stamp);
-                for(Uri part:m.parts)Ui.button(this,bubble,t("Ouvrir la pièce jointe","Open attachment"),()->{try{startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(part,getContentResolver().getType(part)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));}catch(RuntimeException e){Ui.toast(this,t("Aucun lecteur disponible","No viewer available"));}});
-                if(!chatFromTrash&&!m.read&&Messages.role(this)){ContentValues v=new ContentValues();v.put("read",1);v.put("seen",1);try{getContentResolver().update(m.uri(),v,null,null);m.read=true;}catch(RuntimeException e){}}
-            }
-            final ScrollView sc=chatScroll;if(sc!=null)sc.post(()->{if("chat".equals(page)&&chatScroll==sc){if(atBottom)sc.fullScroll(View.FOCUS_DOWN);else sc.scrollTo(0,priorY);}});
+        if(!"chat".equals(page)||chatAdapter==null)return;
+        if(chatMoving){chatDirty=true;return;}
+        List<Messages.Item> thread=new ArrayList<>();for(Messages.Item m:chatItems())if(matchesChat(m))thread.add(m);
+        if(chatHeading!=null){for(Messages.Item m:thread){if(!m.name.isEmpty()&&!m.name.equals(m.address)){cachedChatName=m.name;chatHeading.setText(m.name);break;}}}
+        Collections.reverse(thread);
+        boolean bottom=chatAdapter.rows.isEmpty()||!chatList.canScrollVertically(1);
+        int first=chatList.getFirstVisiblePosition(),offset=chatList.getChildCount()==0?0:chatList.getChildAt(0).getTop()-chatList.getPaddingTop();
+        String anchor=first>=0&&first<chatAdapter.rows.size()?chatAdapter.rows.get(first).uri().toString():null;
+        chatAdapter.rows.clear();chatAdapter.rows.addAll(thread);chatAdapter.notifyDataSetChanged();
+        if(!thread.isEmpty()){if(bottom)chatList.setSelection(thread.size()-1);else{int pos=Math.min(first,thread.size()-1);if(anchor!=null)for(int j=0;j<thread.size();j++)if(anchor.equals(thread.get(j).uri().toString())){pos=j;break;}chatList.setSelectionFromTop(Math.max(0,pos),offset);}}
+        if(!chatFromTrash)markThreadRead(thread);
+    }
+    private boolean matchesChat(Messages.Item m){return m.identity().equals(activeAddress)&&(allHistory||m.sub==historySub)&&TrashStore.contains(this,m)==chatFromTrash;}
+    private void markThreadRead(List<Messages.Item> thread){
+        if(!Messages.role(this))return;
+        ArrayList<Messages.Item> pending=new ArrayList<>();
+        for(Messages.Item m:thread){if(!m.read&&readPending.add(m.uri().toString()))pending.add(m);}
+        if(pending.isEmpty())return;
+        worker.execute(()->{
+            Set<String> success=new HashSet<>();
+            for(Messages.Item m:pending){if(Thread.currentThread().isInterrupted())break;try{ContentValues values=new ContentValues();values.put("read",1);values.put("seen",1);if(getContentResolver().update(m.uri(),values,null,null)>0)success.add(m.uri().toString());}catch(RuntimeException ignored){}}
+            runOnUiThread(()->{if(isDestroyed())return;for(Messages.Item m:pending){readPending.remove(m.uri().toString());if(success.contains(m.uri().toString()))m.read=true;}for(Messages.Item m:data)if(!m.read&&success.contains(m.uri().toString()))m.read=true;if("home".equals(page))render();});
+        });
+    }
+    private class ChatAdapter extends BaseAdapter {
+        final ArrayList<Messages.Item> rows=new ArrayList<>();
+        final DateFormat dayFormat=DateFormat.getDateInstance(DateFormat.LONG),clock=android.text.format.DateFormat.getTimeFormat(MainActivity.this);
+        final int sentColor=chatColor();
+        public int getCount(){return rows.size();}public Object getItem(int p){return rows.get(p);}public long getItemId(int p){Messages.Item m=rows.get(p);return m.id*2+(m.mms?1:0);}public boolean hasStableIds(){return true;}
+        class Holder {
+            LinearLayout root,row,bubble,attachments;TextView date,body,stamp;
+            Holder(){root=Ui.column(MainActivity.this);date=Ui.text(MainActivity.this,"",12,Ui.MUTED,true);Ui.center(date);date.setPadding(0,dp(10),0,dp(5));root.addView(date);row=Ui.row(MainActivity.this);root.addView(row,new LinearLayout.LayoutParams(-1,-2));bubble=Ui.column(MainActivity.this);bubble.setPadding(dp(12),dp(7),dp(12),dp(7));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.setMargins(0,dp(5),0,dp(5));row.addView(bubble,lp);body=Ui.text(MainActivity.this,"",15,Ui.TEXT,false);body.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels*.70f));body.setTextIsSelectable(true);bubble.addView(body);stamp=Ui.text(MainActivity.this,"",10,Ui.MUTED,false);stamp.setGravity(Gravity.END);bubble.addView(stamp);attachments=Ui.column(MainActivity.this);bubble.addView(attachments);root.setTag(this);}
+        }
+        public View getView(int p,View old,android.view.ViewGroup parent){Holder h=old==null?new Holder():(Holder)old.getTag();Messages.Item m=rows.get(p);String day=dayFormat.format(new Date(m.date));h.date.setText(day);h.date.setVisibility(p==0||!day.equals(dayFormat.format(new Date(rows.get(p-1).date)))?View.VISIBLE:View.GONE);
+            int color=m.outgoing()?sentColor:Ui.PANEL;h.row.setGravity(m.outgoing()?Gravity.END:Gravity.START);h.bubble.setBackground(Ui.shape(MainActivity.this,color,20));h.body.setTextColor(Ui.foreground(color));h.body.setText(m.body);h.stamp.setTextColor(Ui.foreground(color));h.stamp.setText(clock.format(new Date(m.date))+(allHistory?" · "+m.line:"")+(m.type==5?" · "+t("Échec","Failed"):m.type==4?" · "+t("Envoi…","Sending…"):""));
+            h.attachments.removeAllViews();h.attachments.setVisibility(m.parts.isEmpty()?View.GONE:View.VISIBLE);
+            for(Uri part:m.parts)Ui.button(MainActivity.this,h.attachments,t("Ouvrir la pièce jointe","Open attachment"),()->{try{startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(part,getContentResolver().getType(part)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));}catch(RuntimeException e){Ui.toast(MainActivity.this,t("Aucun lecteur disponible","No viewer available"));}});return h.root;
         }
     }
-    private boolean matchesChat(Messages.Item m){return Messages.normalized(m.address).equals(Messages.normalized(address))&&(allHistory||m.sub==historySub)&&TrashStore.contains(this,m)==chatFromTrash;}
-    private void chooseHistorySim(){saveDraft();List<Integer> ids=new ArrayList<>();List<String> labels=new ArrayList<>();if(!chatFromTrash&&!chatFromArchive){ids.add(Messages.ALL);labels.add(t("Toutes les SIM, anciennes et inconnues","All SIMs, previous and unknown"));}Set<Integer> found=new TreeSet<>();found.add(historySub);for(Messages.Item m:data)if(Messages.normalized(m.address).equals(Messages.normalized(address))&&TrashStore.contains(this,m)==chatFromTrash)found.add(m.sub);for(int id:found){ids.add(id);labels.add(Messages.simLabel(this,id));}new AlertDialog.Builder(this).setTitle(t("Historique de la conversation","Conversation history")).setItems(labels.toArray(new String[0]),(d,w)->{int id=ids.get(w);allHistory=id==Messages.ALL;if(!allHistory)historySub=id;show();}).show();}
+    private void chooseHistorySim(){saveDraft();List<Integer> ids=new ArrayList<>();List<String> labels=new ArrayList<>();if(!chatFromTrash&&!chatFromArchive){ids.add(Messages.ALL);labels.add(t("Toutes les SIM, anciennes et inconnues","All SIMs, previous and unknown"));}Set<Integer> found=new TreeSet<>();found.add(historySub);for(Messages.Item m:chatItems())if(TrashStore.contains(this,m)==chatFromTrash)found.add(m.sub);for(int id:found){ids.add(id);labels.add(Messages.simLabel(this,id));}new AlertDialog.Builder(this).setTitle(t("Historique de la conversation","Conversation history")).setItems(labels.toArray(new String[0]),(d,w)->{int id=ids.get(w);allHistory=id==Messages.ALL;if(!allHistory)historySub=id;show();}).show();}
     private void chat(){
         Ui.caption(this,content,address==null?"":address);
         if(!chatFromTrash&&!chatFromArchive){TextView scope=Ui.text(this,(allHistory?t("Historique : toutes les SIM","History: all SIMs"):t("Historique : ","History: ")+Messages.simLabel(this,historySub))+" ▾",12,Ui.BLUE,true);scope.setPadding(0,dp(6),0,dp(8));content.addView(scope);scope.setOnClickListener(v->chooseHistorySim());}
         if(chatFromTrash)Ui.caption(this,content,t("Conversation dans la corbeille · restaurez-la pour répondre","Trashed conversation · restore to reply"));
         else if(ArchiveStore.contains(this,address,historySub))Ui.caption(this,content,t("Conversation archivée","Archived conversation"));
-        list=Ui.column(this);content.addView(list);if(chatFromTrash){render();return;}
+        chatList=new ListView(this);chatList.setDivider(null);chatList.setCacheColorHint(android.graphics.Color.TRANSPARENT);chatList.setSelector(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));chatList.setStackFromBottom(true);chatAdapter=new ChatAdapter();chatList.setAdapter(chatAdapter);content.addView(chatList,new LinearLayout.LayoutParams(-1,0,1));chatList.setOnScrollListener(new AbsListView.OnScrollListener(){public void onScroll(AbsListView v,int first,int visible,int total){}public void onScrollStateChanged(AbsListView v,int state){chatMoving=state!=SCROLL_STATE_IDLE;if(!chatMoving&&chatDirty){chatDirty=false;render();}}});if(chatFromTrash){render();return;}
         LinearLayout controls=Ui.column(this);controls.setPadding(dp(8),dp(3),dp(8),dp(6));frame.addView(controls);
         LinearLayout top=Ui.row(this);controls.addView(top);TextView sim=Ui.text(this,t("Envoi : ","Send via: ")+Messages.simLabel(this,sub)+" ▾",12,Ui.MUTED,true);top.addView(sim,new LinearLayout.LayoutParams(0,dp(32),1));sim.setGravity(Gravity.CENTER_VERTICAL);sim.setOnClickListener(v->{saveDraft();chooseSendSim();});
         TextView mode=Ui.text(this,image!=null||subjectVisible?"MMS":"SMS",11,Ui.MUTED,false);top.addView(mode);
@@ -236,7 +295,7 @@ public final class MainActivity extends Activity {
         composer=new EditText(this);composer.setTextColor(Ui.foreground(Ui.PANEL));composer.setHintTextColor(Ui.MUTED);composer.setHint(t("Message","Message"));composer.setMaxLines(5);composer.setMinHeight(dp(48));composer.setTextSize(15*Ui.scale);composer.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);composer.setText(draft);composer.setBackground(null);composer.setPadding(dp(3),dp(8),dp(3),dp(8));pill.addView(composer,new LinearLayout.LayoutParams(0,-2,1));
         iconButton(pill,11,t("Émojis","Emoji"),Ui.foreground(Ui.PANEL),this::emojiMenu);
         android.widget.FrameLayout send=new android.widget.FrameLayout(this);Ui.surface(this,send,chatColor(),30);View glyph=Ui.navIcon(this,12,Ui.foreground(chatColor()));send.addView(glyph,new android.widget.FrameLayout.LayoutParams(dp(24),dp(24),Gravity.CENTER));LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(dp(48),dp(48));sp.leftMargin=dp(6);row.addView(send,sp);send.setContentDescription(t("Envoyer","Send"));send.setOnClickListener(v->send());
-        content.setFocusableInTouchMode(true);content.requestFocus();render();if(chatScroll!=null)chatScroll.post(()->{if("chat".equals(page)&&chatScroll!=null)chatScroll.fullScroll(View.FOCUS_DOWN);});
+        content.setFocusableInTouchMode(true);content.requestFocus();render();
     }
     private void attachmentMenu(){
         saveDraft();new AlertDialog.Builder(this).setTitle(t("Ajouter au message","Add to message")).setItems(new String[]{t("Galerie / GIF","Gallery / GIF"),t("Appareil photo","Camera"),t("Audio ou vidéo","Audio or video"),t("Contact (numéro)","Contact (number)")},(d,w)->{
