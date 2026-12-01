@@ -1,0 +1,8 @@
+package com.jbatomic.sms;
+import android.app.Activity;
+import android.content.*;
+import android.net.Uri;
+import android.telephony.SmsMessage;
+public final class DeliveryStatus extends BroadcastReceiver {
+    @Override public void onReceive(Context c,Intent i){if(!"delivery".equals(i.getAction())||!Messages.role(c))return;Uri uri=i.getData();if(uri==null)return;String row=uri.buildUpon().fragment(null).build().toString();if(!row.matches("content://sms/[0-9]+"))return;SharedPreferences p=c.getSharedPreferences("pending",0);int left=p.getInt(row+":delivery_remaining",0);if(left<=0||getResultCode()!=Activity.RESULT_OK)return;SmsMessage report=null;try{byte[] bytes=i.getByteArrayExtra("pdu");String format=i.getStringExtra("format");if(bytes!=null)report=format==null?SmsMessage.createFromPdu(bytes):SmsMessage.createFromPdu(bytes,format);}catch(RuntimeException ignored){}if(report==null||!report.isStatusReportMessage())return;int status=report.getStatus();if(status!=0&&(status<64||status>127))return;boolean failed=p.getBoolean(row+":delivery_failed",false)||status!=0;if(left>1){p.edit().putInt(row+":delivery_remaining",left-1).putBoolean(row+":delivery_failed",failed).apply();return;}ContentValues v=new ContentValues();v.put("status",failed?64:0);try{c.getContentResolver().update(Uri.parse(row),v,null,null);}catch(RuntimeException ignored){}p.edit().remove(row+":delivery_remaining").remove(row+":delivery_failed").apply();}
+}

@@ -13,7 +13,7 @@ final class Messages {
     static final Uri SMS=Telephony.Sms.CONTENT_URI, MMS=Telephony.Mms.CONTENT_URI;
     static final int ALL=-2, UNKNOWN=-1;
     static final class Item {
-        long id,date; int sub,type; String address,body,name="",line=""; boolean mms,read,localPreview;
+        long id,date; int sub,type,delivery=-1; String address,body,name="",line=""; boolean mms,read,localPreview;
         final List<Uri> parts=new ArrayList<>();
         Uri uri(){return ContentUris.withAppendedId(mms?MMS:SMS,id);}
         boolean outgoing(){return type!=1;}
@@ -78,10 +78,10 @@ final class Messages {
                 if(x!=null)while(x.moveToNext()){signal.throwIfCanceled();String n=x.getString(0),label=x.getString(1),e164=x.getString(2);if(n!=null&&label!=null&&!label.isEmpty()){names.put(normalized(n),label);if(e164!=null&&!e164.isEmpty())names.put(normalized(e164),label);}}
             }catch(android.os.OperationCanceledException e){throw e;}catch(RuntimeException ignored){}
         }
-        try(Cursor x=queryHistory(c,SMS,new String[]{"_id","date","sub_id","type","address","body","read"},new String[]{"_id","date","type","address","body","read"},signal)){
+        try(Cursor x=queryHistory(c,SMS,new String[]{"_id","date","sub_id","type","address","body","read","status"},new String[]{"_id","date","type","address","body","read"},signal)){
             if(x==null)throw new IllegalStateException("SMS query unavailable");
             while(x.moveToNext()){
-                signal.throwIfCanceled();Item m=new Item();m.id=number(x,"_id");m.date=number(x,"date");m.sub=integer(x,"sub_id",-1);m.type=integer(x,"type",1);m.address=str(x,"address");m.body=str(x,"body");m.read=integer(x,"read",1)!=0;decorate(m,lines,names);list.add(m);
+                signal.throwIfCanceled();Item m=new Item();m.id=number(x,"_id");m.date=number(x,"date");m.sub=integer(x,"sub_id",-1);m.type=integer(x,"type",1);m.delivery=integer(x,"status",-1);m.address=str(x,"address");m.body=str(x,"body");m.read=integer(x,"read",1)!=0;decorate(m,lines,names);list.add(m);
                 if(list.size()==100||list.size()%1000==0)publish(list,progress,partialSnapshots,false,"");
             }
         }
@@ -118,7 +118,7 @@ final class Messages {
         for(Item item:list)decorate(item,lines,names);
         if(changed)publish(list,progress,partialSnapshots,false,"");
     }
-    private static Item copyItem(Item m){Item n=new Item();n.id=m.id;n.date=m.date;n.sub=m.sub;n.type=m.type;n.address=m.address;n.body=m.body;n.name=m.name;n.line=m.line;n.mms=m.mms;n.read=m.read;n.identity=m.identity();n.parts.addAll(m.parts);return n;}
+    private static Item copyItem(Item m){Item n=new Item();n.id=m.id;n.date=m.date;n.sub=m.sub;n.type=m.type;n.delivery=m.delivery;n.address=m.address;n.body=m.body;n.name=m.name;n.line=m.line;n.mms=m.mms;n.read=m.read;n.identity=m.identity();n.parts.addAll(m.parts);return n;}
     private static void decorate(Item m,Map<Integer,String> lines,Map<String,String> names){m.name=names.getOrDefault(m.identity(),m.address.isEmpty()?"?":m.address);m.line=lines.getOrDefault(m.sub,m.sub<0?Ui.t("SIM inconnue","Unknown SIM"):"SIM ID "+m.sub);}
     private static void publish(List<Item> list,HistoryProgress progress,boolean partialSnapshots,boolean finished,String warning){if(!finished&&!partialSnapshots){progress.accept(Collections.emptyList(),false,warning);return;}List<Item> snapshot=new ArrayList<>(list.size());for(Item item:list)snapshot.add(copyItem(item));snapshot.sort((a,b)->Long.compare(b.date,a.date));progress.accept(snapshot,finished,warning);}
     private static String historyAddress(Context c,long id,int box,android.os.CancellationSignal signal){
@@ -139,15 +139,16 @@ final class Messages {
     }
     static boolean muted(Context c,String a){migrateIdentityPreferences(c);return c.getSharedPreferences("mute",0).getBoolean(normalized(a),false);}
     static void mute(Context c,String a,boolean v){migrateIdentityPreferences(c);c.getSharedPreferences("mute",0).edit().putBoolean(normalized(a),v).apply();}
+    static String contactChannel(String address,int sub){try{byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest((normalized(address)+"|"+sub).getBytes(java.nio.charset.StandardCharsets.UTF_8));return "contact_"+android.util.Base64.encodeToString(hash,android.util.Base64.NO_WRAP|android.util.Base64.URL_SAFE|android.util.Base64.NO_PADDING);}catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException(e);}}
     @android.annotation.SuppressLint("MissingPermission")
     static void notifyIncoming(Context c,String a,String body,int sub){
         if(muted(c,a)||(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED))return;
         NotificationManager n=c.getSystemService(NotificationManager.class);
-        n.createNotificationChannel(new NotificationChannel("messages",Ui.t("Messages entrants","Incoming messages"),NotificationManager.IMPORTANCE_HIGH));
+        n.createNotificationChannel(new NotificationChannel("messages",Ui.t("Messages entrants","Incoming messages"),NotificationManager.IMPORTANCE_HIGH));String custom=contactChannel(a,sub);String channel=n.getNotificationChannel(custom)==null?"messages":custom;
         Intent i=new Intent(c,MainActivity.class).setAction("open.thread").setData(Uri.parse("atomic-sms://thread/"+Uri.encode(a)+"/"+sub)).putExtra("address",a).putExtra("sub",sub);
         PendingIntent p=PendingIntent.getActivity(c,0,i,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification publicNote=new Notification.Builder(c,"messages").setSmallIcon(R.drawable.ic_message_notification).setContentTitle("ATOMIC SMS").setContentText(Ui.t("Nouveau message","New message")).build();
-        int id=(normalized(a)+"|"+sub).hashCode();if(c.getSharedPreferences("privacy",0).getBoolean("hide_notification",false)){n.notify(id,new Notification.Builder(c,"messages").setSmallIcon(R.drawable.ic_message_notification).setContentTitle("ATOMIC SMS").setContentText(Ui.t("Nouveau message","New message")).setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicNote).setContentIntent(p).setAutoCancel(true).build());return;}String title=name(c,a);
+        Notification publicNote=new Notification.Builder(c,channel).setSmallIcon(R.drawable.ic_message_notification).setContentTitle("ATOMIC SMS").setContentText(Ui.t("Nouveau message","New message")).build();
+        int id=(normalized(a)+"|"+sub).hashCode();if(c.getSharedPreferences("privacy",0).getBoolean("hide_notification",false)||c.getSharedPreferences("privacy",0).getBoolean("app_lock",false)){n.notify(id,new Notification.Builder(c,channel).setSmallIcon(R.drawable.ic_message_notification).setContentTitle("ATOMIC SMS").setContentText(Ui.t("Nouveau message","New message")).setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicNote).setContentIntent(p).setAutoCancel(true).build());return;}String title=name(c,a);
         try{
             android.app.Person self=new android.app.Person.Builder().setName(Ui.t("Vous","You")).setKey("self").build();
             android.graphics.Bitmap avatar=android.graphics.Bitmap.createBitmap(96,96,android.graphics.Bitmap.Config.ARGB_8888);android.graphics.Canvas canvas=new android.graphics.Canvas(avatar);android.graphics.Paint paint=new android.graphics.Paint(3);paint.setColor(0xff254563);canvas.drawCircle(48,48,48,paint);paint.setColor(0xffffffff);paint.setTextSize(42);paint.setTextAlign(android.graphics.Paint.Align.CENTER);paint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);canvas.drawText(title==null||title.isEmpty()?"?":title.substring(0,title.offsetByCodePoints(0,1)).toUpperCase(Locale.ROOT),48,63,paint);
@@ -155,10 +156,10 @@ final class Messages {
             Notification.MessagingStyle style=new Notification.MessagingStyle(self).setGroupConversation(false);
             for(android.service.notification.StatusBarNotification previous:n.getActiveNotifications()){if(previous.getId()!=id)continue;androidx.core.app.NotificationCompat.MessagingStyle old=androidx.core.app.NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(previous.getNotification());if(old!=null){List<androidx.core.app.NotificationCompat.MessagingStyle.Message> history=old.getMessages();for(int j=Math.max(0,history.size()-5);j<history.size();j++){androidx.core.app.NotificationCompat.MessagingStyle.Message msg=history.get(j);style.addMessage(msg.getText(),msg.getTimestamp(),sender);}}break;}
             style.addMessage(body,System.currentTimeMillis(),sender);
-            Notification.Builder builder=new Notification.Builder(c,"messages").setSmallIcon(R.drawable.ic_message_notification).setLargeIcon(avatar).setContentTitle(title).setContentText(body).setSubText(simLabel(c,sub)).setStyle(style).setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicNote).setContentIntent(p).setAutoCancel(true);
+            Notification.Builder builder=new Notification.Builder(c,channel).setSmallIcon(R.drawable.ic_message_notification).setLargeIcon(avatar).setContentTitle(title).setContentText(body).setSubText(simLabel(c,sub)).setStyle(style).setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicNote).setContentIntent(p).setAutoCancel(true);
             if(a.matches("[+0-9 ()-]+")&&sims(c).stream().anyMatch(x->x.getSubscriptionId()==sub)){Intent reply=new Intent(c,QuickReply.class).setAction("reply").setData(new Uri.Builder().scheme("atomic-sms").authority("reply").appendPath(a).appendPath(String.valueOf(sub)).build());PendingIntent rp=PendingIntent.getBroadcast(c,0,reply,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_MUTABLE|PendingIntent.FLAG_ONE_SHOT);RemoteInput input=new RemoteInput.Builder("reply_text").setLabel(Ui.t("Répondre","Reply")).build();Notification.Action.Builder action=new Notification.Action.Builder(R.drawable.ic_message_notification,Ui.t("Répondre","Reply"),rp).addRemoteInput(input).setAllowGeneratedReplies(false);if(Build.VERSION.SDK_INT>=31)action.setAuthenticationRequired(true);builder.addAction(action.build());}
             n.notify(id,builder.build());
-        }catch(RuntimeException e){try{n.notify(id,new Notification.Builder(c,"messages").setSmallIcon(R.drawable.ic_message_notification).setContentTitle(title).setContentText(body).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicNote).setContentIntent(p).setAutoCancel(true).build());}catch(RuntimeException ignored){}}
+        }catch(RuntimeException e){try{n.notify(id,new Notification.Builder(c,channel).setSmallIcon(R.drawable.ic_message_notification).setContentTitle(title).setContentText(body).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicNote).setContentIntent(p).setAutoCancel(true).build());}catch(RuntimeException ignored){}}
 
     }
     @android.annotation.SuppressLint("MissingPermission")
@@ -176,8 +177,9 @@ final class Messages {
             Intent i=new Intent(c,SendStatus.class).setData(Uri.parse(row.toString()+"#"+p)).putExtra("row",row.toString()).putExtra("part",p);
             callbacks.add(PendingIntent.getBroadcast(c,0,i,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_ONE_SHOT));
         }
-        try{mgr.sendMultipartTextMessage(address,null,parts,callbacks,null);}
-        catch(Exception e){ContentValues fail=new ContentValues();fail.put("type",5);c.getContentResolver().update(row,fail,null,null);state.edit().remove(row.toString()+":remaining").apply();throw e;}
+        ArrayList<PendingIntent> receipts=null;if(c.getSharedPreferences("features",0).getBoolean("delivery",false)){receipts=new ArrayList<>();state.edit().putInt(row+":delivery_remaining",parts.size()).apply();for(int j=0;j<parts.size();j++){Intent report=new Intent(c,DeliveryStatus.class).setAction("delivery").setData(row.buildUpon().fragment("delivery"+j).build());receipts.add(PendingIntent.getBroadcast(c,0,report,PendingIntent.FLAG_MUTABLE|PendingIntent.FLAG_ONE_SHOT));}ContentValues pending=new ContentValues();pending.put("status",32);c.getContentResolver().update(row,pending,null,null);}
+        try{mgr.sendMultipartTextMessage(address,null,parts,callbacks,receipts);}
+        catch(Exception e){ContentValues fail=new ContentValues();fail.put("type",5);c.getContentResolver().update(row,fail,null,null);state.edit().remove(row.toString()+":remaining").remove(row+":delivery_remaining").apply();throw e;}
     }
     static long latestMmsId(Context c){try(Cursor x=c.getContentResolver().query(MMS,new String[]{"_id"},null,null,"_id DESC")){return x==null?-1:x.moveToFirst()?x.getLong(0):0;}catch(RuntimeException e){return -1;}}
     static void sendMms(Context c,String address,String body,int sub,Uri image,String subject)throws Exception{
