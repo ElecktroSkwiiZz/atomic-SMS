@@ -16,3 +16,6 @@ Run the manual GitHub Actions workflow once the four ANDROID_KEYSTORE_* / ANDROI
   
 ## Device test checklist
 Keep previous messaging app installed. Disable its RCS before switching. Test receiving and sending SMS (including multipart, no-service error, screen locked), both SIMs and eSIM, muted notifications, MMS photo send/receive, historical messages, export/import duplicates and signed upgrade. Restore previous default messaging app if any issue occurs.
+
+## 0.4.0-alpha
+Local per-conversation/SIM archive: long press a conversation or use its menu. Archives never delete messages and remain archived even on incoming SMS; notifications are unchanged unless muted. Archive state is local and is not included in XML backups. New three-tab navigation; backup under Settings. Contacts are grouped by source account and starred status; SIM filtering uses existing SMS/MMS history, not SIM storage ownership.

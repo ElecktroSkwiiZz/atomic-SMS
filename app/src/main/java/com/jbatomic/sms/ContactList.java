@@ -1,0 +1,59 @@
+package com.jbatomic.sms;
+import android.Manifest;
+import android.content.*;
+import android.database.Cursor;
+import android.provider.ContactsContract;
+import android.provider.ContactsContract.CommonDataKinds.Phone;
+import android.telephony.SubscriptionInfo;
+import android.view.*;
+import android.widget.*;
+import java.util.*;
+import java.text.Collator;
+
+final class ContactList {
+    final MainActivity a;final LinearLayout root;final ListView list;final TextView count,account,sim,favorite;final Adapter adapter;
+    final ArrayList<Entry> entries=new ArrayList<>();final Map<String,String> accounts=new LinkedHashMap<>();
+    String selected="";int line=Messages.ALL;boolean favorites=false,busy=false;String error="";
+    static final class Entry{String name,number,source,label;boolean starred;Entry(String n,String p,String s,String l,boolean f){name=n;number=p;source=s;label=l;starred=f;}}
+    ContactList(MainActivity a,LinearLayout root){
+        this.a=a;this.root=root;a.searchBar(root,a.t("Rechercher un contact","Search contacts"),false,this::update);
+        HorizontalScrollView scroll=new HorizontalScrollView(a);scroll.setHorizontalScrollBarEnabled(false);LinearLayout chips=Ui.row(a);scroll.addView(chips);root.addView(scroll);
+        account=a.chip(chips,a.t("Tous les comptes","All accounts")+" ▾",false,this::accountMenu);
+        favorite=a.chip(chips,a.t("★ Favoris","★ Favorites"),false,()->{favorites=!favorites;update();});
+        sim=a.chip(chips,a.t("Toutes les lignes","All lines")+" ▾",false,this::simMenu);
+        count=Ui.text(a,"",12,Ui.MUTED,false);count.setPadding(a.dp(5),a.dp(8),a.dp(5),a.dp(8));root.addView(count);
+        list=new ListView(a);list.setDivider(null);list.setFastScrollEnabled(true);list.setCacheColorHint(android.graphics.Color.TRANSPARENT);adapter=new Adapter();list.setAdapter(adapter);root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        list.setOnItemClickListener((p,v,pos,id)->a.contactOpen(adapter.rows.get(pos).number,line));
+        if(!a.permission(Manifest.permission.READ_CONTACTS))Ui.button(a,root,a.t("Autoriser les contacts","Allow contacts"),a::permissions);
+        Ui.button(a,root,a.t("Saisir un numéro","Enter number"),a::newMessage);
+    }
+    void refresh(){
+        if(!a.permission(Manifest.permission.READ_CONTACTS)){error=a.t("Accès aux contacts non autorisé","Contacts permission not granted");update();return;}
+        busy=true;update();new Thread(()->{
+            ArrayList<Entry> found=new ArrayList<>();Map<Long,String[]> raw=new HashMap<>();Map<String,String> sources=new LinkedHashMap<>();String failure="";
+            try{
+                try(Cursor c=a.getContentResolver().query(ContactsContract.RawContacts.CONTENT_URI,new String[]{"_id","account_name","account_type"},null,null,null)){while(c!=null&&c.moveToNext())raw.put(c.getLong(0),new String[]{c.getString(1),c.getString(2)});}
+                try(Cursor c=a.getContentResolver().query(Phone.CONTENT_URI,new String[]{Phone.DISPLAY_NAME,Phone.NUMBER,Phone.RAW_CONTACT_ID,Phone.STARRED},null,null,null)){
+                    while(c!=null&&c.moveToNext()){
+                        String n=c.getString(0),p=c.getString(1);if(p==null||p.trim().isEmpty())continue;
+                        String[] src=raw.get(c.getLong(2));String accountName=src==null||src[0]==null?"":src[0];String type=src==null||src[1]==null?"":src[1];String key=type+"|"+accountName;String label=type.equals("com.google")?"Google":type.toLowerCase(Locale.ROOT).contains("sim")?"SIM":type.isEmpty()?a.t("Local / autre","Local / other"):type;if(!accountName.isEmpty())label+=" · "+accountName;sources.put(key,label);found.add(new Entry(n==null?p:n,p,key,label,c.getInt(3)!=0));
+                    }
+                }
+            }catch(RuntimeException e){failure=a.t("Contacts indisponibles","Contacts unavailable");}
+            final String result=failure;a.runOnUiThread(()->{if(a.isDestroyed()||!root.isAttachedToWindow())return;entries.clear();entries.addAll(found);accounts.clear();accounts.putAll(sources);error=result;busy=false;update();});
+        },"atomic-contacts").start();
+    }
+    void accountMenu(){List<String> keys=new ArrayList<>();List<String> labels=new ArrayList<>();keys.add("");labels.add(a.t("Tous les comptes","All accounts"));for(Map.Entry<String,String> e:accounts.entrySet()){keys.add(e.getKey());labels.add(e.getValue());}new android.app.AlertDialog.Builder(a).setTitle(a.t("Compte source","Source account")).setItems(labels.toArray(new String[0]),(d,w)->{selected=keys.get(w);update();}).show();}
+    void simMenu(){List<Integer> ids=new ArrayList<>();List<String> labels=new ArrayList<>();ids.add(Messages.ALL);labels.add(a.t("Toutes les lignes","All lines"));for(SubscriptionInfo s:Messages.sims(a)){ids.add(s.getSubscriptionId());labels.add(Messages.simLabel(a,s.getSubscriptionId()));}new android.app.AlertDialog.Builder(a).setTitle(a.t("Contacts avec messages sur la ligne","Contacts with messages on line")).setItems(labels.toArray(new String[0]),(d,w)->{line=ids.get(w);update();}).show();}
+    void update(){
+        account.setText((selected.isEmpty()?a.t("Tous les comptes","All accounts"):accounts.getOrDefault(selected,a.t("Compte","Account")))+" ▾");sim.setText((line==Messages.ALL?a.t("Toutes les lignes","All lines"):Messages.simLabel(a,line))+" ▾");
+        int bg=favorites?Ui.BLUE:Ui.PANEL;Ui.surface(a,favorite,bg,22);favorite.setTextColor(Ui.foreground(bg));
+        Set<String> numbers=new HashSet<>();if(line!=Messages.ALL)for(Messages.Item m:a.history())if(m.sub==line)numbers.add(Messages.normalized(m.address));
+        String q=a.search==null?"":a.search.getText().toString().toLowerCase(Locale.ROOT);Map<String,Entry> unique=new LinkedHashMap<>();
+        for(Entry e:entries){if(!selected.isEmpty()&&!selected.equals(e.source))continue;if(line!=Messages.ALL&&!numbers.contains(Messages.normalized(e.number)))continue;if(favorites&&!e.starred)continue;if(!(e.name+" "+e.number).toLowerCase(Locale.ROOT).contains(q))continue;String k=Messages.normalized(e.number);Entry old=unique.get(k);if(old==null||e.starred&&!old.starred)unique.put(k,e);}
+        adapter.rows.clear();adapter.rows.addAll(unique.values());Collator col=Collator.getInstance();adapter.rows.sort((x,y)->x.starred!=y.starred?(x.starred?-1:1):col.compare(x.name,y.name));adapter.notifyDataSetChanged();count.setText(busy?a.t("Chargement…","Loading…"):!error.isEmpty()?error:adapter.rows.size()+" "+a.t("contacts","contacts")+(line==Messages.ALL?"":" · "+a.t("selon l’historique SMS/MMS","from SMS/MMS history")));
+    }
+    class Adapter extends BaseAdapter{final ArrayList<Entry> rows=new ArrayList<>();public int getCount(){return rows.size();}public Object getItem(int i){return rows.get(i);}public long getItemId(int i){return i;}
+        public View getView(int i,View old,ViewGroup p){Entry e=rows.get(i);LinearLayout r=Ui.row(a);r.setPadding(a.dp(8),a.dp(8),a.dp(8),a.dp(8));TextView av=Ui.text(a,e.name.isEmpty()?"?":e.name.substring(0,1).toUpperCase(Locale.ROOT),18,Ui.BLUE,true);Ui.center(av);av.setBackground(Ui.shape(a,Ui.PANEL,30));r.addView(av,new LinearLayout.LayoutParams(a.dp(44),a.dp(44)));LinearLayout c=Ui.column(a);c.setPadding(a.dp(12),0,0,0);r.addView(c,new LinearLayout.LayoutParams(0,-2,1));c.addView(Ui.text(a,(e.starred?"★ ":"")+e.name,16,Ui.TEXT,true));c.addView(Ui.text(a,e.number,14,Ui.MUTED,false));c.addView(Ui.text(a,e.label,11,Ui.MUTED,false));r.addView(Ui.navIcon(a,5,Ui.BLUE),new LinearLayout.LayoutParams(a.dp(22),a.dp(22)));return r;}
+    }
+}

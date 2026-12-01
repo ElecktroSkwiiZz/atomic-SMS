@@ -65,6 +65,7 @@ final class Ui {
                 else if(index==5){c.drawRoundRect(3,3,21,17,4,4,paint);c.drawLine(7,17,5,21,paint);c.drawLine(5,21,11,17,paint);c.drawLine(7,8,17,8,paint);c.drawLine(7,12,14,12,paint);}
                 else if(index==6){c.drawRoundRect(3,14,21,21,2,2,paint);c.drawLine(12,2,12,13,paint);c.drawLine(7,8,12,13,paint);c.drawLine(17,8,12,13,paint);}
                 else if(index==7){c.drawCircle(10,10,6,paint);c.drawLine(15,15,21,21,paint);}
+                else if(index==9){c.drawRoundRect(4,8,20,21,2,2,paint);c.drawRoundRect(3,3,21,8,1,1,paint);c.drawLine(9,12,15,12,paint);}
                 else if(index==8){c.drawRoundRect(6,5,18,17,5,5,paint);c.drawLine(4,17,20,17,paint);c.drawArc(9,17,15,22,0,180,false,paint);}
                 else{c.drawCircle(12,12,6,paint);c.drawCircle(12,12,2,paint);for(int i=0;i<8;i++){double v=i*Math.PI/4;c.drawLine(12+(float)Math.cos(v)*6.5f,12+(float)Math.sin(v)*6.5f,12+(float)Math.cos(v)*9.5f,12+(float)Math.sin(v)*9.5f,paint);}}
                 c.restore();
