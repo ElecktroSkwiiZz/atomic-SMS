@@ -73,6 +73,8 @@ final class Ui {
                 else if(index==14){for(int y=5;y<=19;y+=7)c.drawCircle(12,y,1,paint);}
                 else if(index==15){c.drawArc(4,3,22,21,90,90,false,paint);c.drawRoundRect(3,3,8,10,1,1,paint);c.drawRoundRect(14,16,21,21,1,1,paint);}
                 else if(index==16){c.drawRoundRect(3,3,21,21,3,3,paint);c.drawLine(7,12,11,16,paint);c.drawLine(11,16,18,8,paint);}
+                else if(index==18){c.drawLine(12,4,12,20,paint);c.drawLine(6,14,12,20,paint);c.drawLine(18,14,12,20,paint);}
+                else if(index==19){c.drawCircle(12,12,9,paint);c.drawLine(12,6,12,12,paint);c.drawLine(12,12,16,14,paint);}
                 else if(index==17){c.drawLine(5,5,19,19,paint);c.drawLine(19,5,5,19,paint);}
                 else if(index==8){c.drawRoundRect(6,5,18,17,5,5,paint);c.drawLine(4,17,20,17,paint);c.drawArc(9,17,15,22,0,180,false,paint);}
                 else{c.drawCircle(12,12,6,paint);c.drawCircle(12,12,2,paint);for(int i=0;i<8;i++){double v=i*Math.PI/4;c.drawLine(12+(float)Math.cos(v)*6.5f,12+(float)Math.sin(v)*6.5f,12+(float)Math.cos(v)*9.5f,12+(float)Math.sin(v)*9.5f,paint);}}

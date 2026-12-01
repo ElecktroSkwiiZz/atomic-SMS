@@ -147,7 +147,17 @@ final class Messages {
         Intent i=new Intent(c,MainActivity.class).setAction("open.thread").setData(Uri.parse("atomic-sms://thread/"+Uri.encode(a)+"/"+sub)).putExtra("address",a).putExtra("sub",sub);
         PendingIntent p=PendingIntent.getActivity(c,0,i,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         Notification publicNote=new Notification.Builder(c,"messages").setSmallIcon(R.drawable.ic_message_notification).setContentTitle("ATOMIC SMS").setContentText(Ui.t("Nouveau message","New message")).build();
-        try{n.notify((normalized(a)+"|"+sub).hashCode(),new Notification.Builder(c,"messages").setSmallIcon(R.drawable.ic_message_notification).setContentTitle(name(c,a)).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicNote).setContentIntent(p).setAutoCancel(true).build());}catch(SecurityException e){}
+        int id=(normalized(a)+"|"+sub).hashCode();String title=name(c,a);
+        try{
+            android.app.Person self=new android.app.Person.Builder().setName(Ui.t("Vous","You")).setKey("self").build();
+            android.graphics.Bitmap avatar=android.graphics.Bitmap.createBitmap(96,96,android.graphics.Bitmap.Config.ARGB_8888);android.graphics.Canvas canvas=new android.graphics.Canvas(avatar);android.graphics.Paint paint=new android.graphics.Paint(3);paint.setColor(0xff254563);canvas.drawCircle(48,48,48,paint);paint.setColor(0xffffffff);paint.setTextSize(42);paint.setTextAlign(android.graphics.Paint.Align.CENTER);paint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);canvas.drawText(title==null||title.isEmpty()?"?":title.substring(0,title.offsetByCodePoints(0,1)).toUpperCase(Locale.ROOT),48,63,paint);
+            android.app.Person sender=new android.app.Person.Builder().setName(title==null||title.isEmpty()?a:title).setKey(normalized(a)).setIcon(android.graphics.drawable.Icon.createWithBitmap(avatar)).build();
+            Notification.MessagingStyle style=new Notification.MessagingStyle(self).setGroupConversation(false);
+            for(android.service.notification.StatusBarNotification previous:n.getActiveNotifications()){if(previous.getId()!=id)continue;Notification.MessagingStyle old=Notification.MessagingStyle.extractMessagingStyleFromNotification(previous.getNotification());if(old!=null){List<Notification.MessagingStyle.Message> history=old.getMessages();for(int j=Math.max(0,history.size()-5);j<history.size();j++)style.addMessage(history.get(j));}break;}
+            style.addMessage(body,System.currentTimeMillis(),sender);
+            n.notify(id,new Notification.Builder(c,"messages").setSmallIcon(R.drawable.ic_message_notification).setLargeIcon(avatar).setContentTitle(title).setContentText(body).setSubText(simLabel(c,sub)).setStyle(style).setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicNote).setContentIntent(p).setAutoCancel(true).build());
+        }catch(RuntimeException e){try{n.notify(id,new Notification.Builder(c,"messages").setSmallIcon(R.drawable.ic_message_notification).setContentTitle(title).setContentText(body).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicNote).setContentIntent(p).setAutoCancel(true).build());}catch(RuntimeException ignored){}}
+
     }
     @android.annotation.SuppressLint("MissingPermission")
     static void send(Context c,String address,String body,int sub) throws Exception{

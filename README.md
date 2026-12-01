@@ -22,3 +22,6 @@ Local per-conversation/SIM archive: long press a conversation or use its menu. A
 
 ## 0.5.4-alpha
 Immediate send by tap; long press schedules text SMS with an explicit date/time and SIM. Android persisted JobScheduler jobs may be delayed; no exact alarm permission, no automatic retry after dispatch begins. Scheduled messages are local, can be cancelled before dispatch from Settings or inbox menu. MMS scheduling is not supported. Select-all includes all rows matching the current filter and is disabled during incomplete history loading. Archive state is committed in one transaction.
+
+## 0.5.5-alpha
+Floating return-to-latest button while reading older messages. Local bounded image/video thumbnail previews, with attachment-opening fallback. Scheduled SMS indicator in the chat and matching existing inbox rows; the scheduled list remains accessible in settings. Android MessagingStyle notifications retain up to six messages per sender/SIM, show a local initial avatar, and preserve private lock-screen content. No remote preview or new permissions.
