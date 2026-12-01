@@ -38,3 +38,6 @@ Immediate local MMS preview while submitting GIFs/photos/media; no synthetic pro
 
 ## 0.5.11-alpha
 Media panel reduced to Media and Emoji; compatible keyboards still supply GIFs/stickers. Explicit bottom-follow state and stable scroll anchors prevent refreshes or thumbnail resizing from pulling users away from their reading position. Existing history is retained during refresh until the final snapshot; contacts recycle rows and skip irrelevant history refreshes. Full-width passive list rows and spaced search/filter controls. Privacy settings: optional secure screen and hidden notification contents, recents snapshots disabled on API 33+, obscured-touch protection on send, content-URI checks and file-header validation for keyboard images. These are defense-in-depth measures, not end-to-end encryption or a full security audit. XML backups remain unencrypted. No new permissions or dependencies.
+
+## 0.5.12-alpha
+Remember Contacts account, Favorites and subscription filters in private local preferences across tab changes, app restarts and upgrades. Account/SIM selectors display the active choice. An unavailable account is not silently replaced; an unavailable saved subscription cannot initiate a conversation until a valid line is selected. Search text is not persisted. No new permissions or dependencies.
