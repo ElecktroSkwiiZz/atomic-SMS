@@ -1,0 +1,5 @@
+package com.jbatomic.sms;
+public final class RecipientRulesTest {
+    private static void check(boolean b){if(!b)throw new AssertionError();}
+    public static void main(String[] args){check(RecipientRules.validNumber("+33 6 00 00 00 00"));check(RecipientRules.validNumber("112"));check(!RecipientRules.validNumber("++"));check(!RecipientRules.validNumber("abc"));check(!RecipientRules.validNumber("  "));check(!RecipientRules.validNumber("12+34"));check(RecipientRules.matches("élodie +33600000000","+33 6 00 00 00 00","elodie"));check(RecipientRules.matches("test +33600000000","+33 6 00 00 00 00","0600000000"));check(RecipientRules.matches("test 0600000000","06 00 00 00 00","+33600000000"));check(!RecipientRules.matches("test 0600000000","06 00 00 00 00","bonjour"));System.out.println("Recipient search tests passed");}
+}

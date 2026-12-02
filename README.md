@@ -53,3 +53,6 @@ Optional application lock uses Android's native authentication (strong biometric
 
 ## 0.6.3-alpha
 Integrated microphone control replacing send when composer is empty, inline recording panel with real-time amplitude and timer, stop/cancel before sending, local AMR-NB voice recordings (60 seconds, 12.2 kbps), validation of frame boundaries and carrier MMS size, explicit audio/amr named voice.amr attachment. Inline audio player for draft, pending and historical MMS with duration, seek, play/pause, one active player and audio focus; no external app. Audio transmission remains carrier MMS, not RCS. No additional dependencies or permissions. Physical-device recording, playback and cross-app MMS delivery still need testing.
+
+## 0.6.4-alpha
+App-owned menus now use a shared rounded dialog theme with light/dark variants, panel/accent colors for alert windows, consistent button styling, themed fields and date/time pickers. Android permission and system screens remain controlled by Android. The + button opens a full recipient list with photos, favorites, recent SMS/MMS contacts, source-account/SIM filters, accent-insensitive name and normalized-number search, and manual number entry with inline validation. Recipient filters persist separately from the Contacts tab; multiple phone numbers remain separate visible choices. No new runtime permissions or dependencies.

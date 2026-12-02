@@ -70,7 +70,7 @@ final class AppUpdates {
                 prefs().edit().putLong("last_check",System.currentTimeMillis()).apply();
                 if(result==null){if(manual)notice(t("Votre application est à jour.","Your app is up to date."));return;}
                 if(!manual&&prefs().getLong("dismissed",0)==result.version)return;
-                new AlertDialog.Builder(a).setTitle(t("Mise à jour disponible","Update available"))
+                Ui.dialog(a).setTitle(t("Mise à jour disponible","Update available"))
                     .setMessage(result.name+"\n"+String.format(Locale.getDefault(),"%.1f Mo",result.size/1048576.0)+"\n\n"+t("Télécharger la version officielle depuis GitHub ? Android demandera une confirmation avant l’installation.","Download the official version from GitHub? Android will ask for confirmation before installation."))
                     .setNegativeButton(t("Plus tard","Later"),(d,w)->prefs().edit().putLong("dismissed",result.version).apply())
                     .setPositiveButton(t("Télécharger","Download"),(d,w)->download(result)).show();
@@ -165,7 +165,7 @@ final class AppUpdates {
         if(!safeUi()||pending==null)return;
         try{
             if(!a.getPackageManager().canRequestPackageInstalls()){
-                new AlertDialog.Builder(a).setTitle(t("Autoriser l’installation","Allow installation"))
+                Ui.dialog(a).setTitle(t("Autoriser l’installation","Allow installation"))
                     .setMessage(t("Android exige votre autorisation pour installer une mise à jour depuis ATOMIC SMS.","Android requires your permission to install an update from ATOMIC SMS."))
                     .setNegativeButton(t("Annuler","Cancel"),null)
                     .setPositiveButton(t("Ouvrir les réglages","Open settings"),(d,w)->{

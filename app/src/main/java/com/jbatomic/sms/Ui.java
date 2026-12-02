@@ -23,6 +23,26 @@ final class Ui {
     static String t(String f,String e){return fr()?f:e;}
     static int dp(Activity a,int n){return Math.round(n*a.getResources().getDisplayMetrics().density);}
     static void passiveRow(View v){v.setClickable(false);v.setLongClickable(false);v.setFocusable(false);if(v instanceof ViewGroup){ViewGroup group=(ViewGroup)v;group.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);for(int i=0;i<group.getChildCount();i++)passiveRow(group.getChildAt(i));}}
+    // Native dialog semantics, with a single app-owned visual theme.
+    static int dialogTheme(Activity a){int panel=appearance(a).getInt("panel",0xff17263a);return foreground(panel)==0xffffffff?R.style.AtomicDialogDark:R.style.AtomicDialogLight;}
+    static android.app.AlertDialog.Builder dialog(Activity a){return new android.app.AlertDialog.Builder(a,dialogTheme(a)){
+        @Override public android.app.AlertDialog show(){android.app.AlertDialog d=super.show();styleDialog(a,d);return d;}
+    };}
+    static void styleDialog(Activity a,android.app.AlertDialog d){
+        if(d.getWindow()==null)return;
+        int panel=appearance(a).getInt("panel",0xff17263a);
+        int accent=appearance(a).getInt("accent",0xff38bdf8);
+        int fg=foreground(panel);
+        if(Math.abs(android.graphics.Color.luminance(panel)-android.graphics.Color.luminance(accent))<0.24f)accent=fg;
+        android.graphics.drawable.InsetDrawable inset=new android.graphics.drawable.InsetDrawable(shape(a,panel,Math.max(16,Math.min(rounding,28))),dp(a,16),dp(a,8),dp(a,16),dp(a,8));
+        d.getWindow().setBackgroundDrawable(inset);d.getWindow().setDimAmount(0.52f);
+        for(int which:new int[]{android.app.AlertDialog.BUTTON_POSITIVE,android.app.AlertDialog.BUTTON_NEGATIVE,android.app.AlertDialog.BUTTON_NEUTRAL}){Button button=d.getButton(which);if(button!=null){button.setAllCaps(false);button.setTextColor(accent);button.setMinHeight(dp(a,48));}}
+        ListView list=d.getListView();if(list!=null){list.setDivider(null);list.setSelector(new RippleDrawable(ColorStateList.valueOf(0x3038bdf8),null,shape(a,0xffffffff,12)));}
+    }
+    static EditText dialogInput(Activity a){
+        EditText e=new EditText(new android.view.ContextThemeWrapper(a,dialogTheme(a)));int panel=appearance(a).getInt("panel",0xff17263a),fg=foreground(panel);
+        e.setTextColor(fg);e.setHintTextColor(fg==0xffffffff?0xffa6b8cf:0xff43536a);e.setBackgroundTintList(ColorStateList.valueOf(appearance(a).getInt("accent",0xff38bdf8)));e.setPadding(dp(a,12),dp(a,10),dp(a,12),dp(a,10));e.setMinHeight(dp(a,48));return e;
+    }
     static LinearLayout column(Activity a){LinearLayout l=new LinearLayout(a);l.setOrientation(LinearLayout.VERTICAL);return l;}
     static LinearLayout row(Activity a){LinearLayout l=new LinearLayout(a);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
     static GradientDrawable shape(Activity a,int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(a,radius));return d;}

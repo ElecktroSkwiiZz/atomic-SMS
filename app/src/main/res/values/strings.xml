@@ -1,1 +1,24 @@
-<resources><string name="app_name">ATOMIC SMS</string><style name="AppTheme" parent="android:style/Theme.Material.NoActionBar"><item name="android:fontFamily">sans</item><item name="android:colorAccent">#38BDF8</item><item name="android:windowBackground">#0C1422</item><item name="android:statusBarColor">#0C1422</item><item name="android:navigationBarColor">#0C1422</item></style></resources>
+<resources><string name="app_name">ATOMIC SMS</string><style name="AppTheme" parent="android:style/Theme.Material.NoActionBar"><item name="android:fontFamily">sans</item><item name="android:colorAccent">#38BDF8</item><item name="android:windowBackground">#0C1422</item><item name="android:statusBarColor">#0C1422</item><item name="android:navigationBarColor">#0C1422</item><item name="android:alertDialogTheme">@style/AtomicDialogDark</item><item name="android:datePickerDialogTheme">@style/AtomicDialogDark</item><item name="android:timePickerDialogTheme">@style/AtomicDialogDark</item></style>
+<style name="AtomicDialogDark" parent="android:style/Theme.Material.Dialog.Alert">
+    <item name="android:windowBackground">@drawable/atomic_dialog_dark</item>
+    <item name="android:colorBackground">#17263A</item>
+    <item name="android:colorAccent">#38BDF8</item>
+    <item name="android:textColorPrimary">#F5FAFF</item>
+    <item name="android:textColorSecondary">#A6B8CF</item>
+    <item name="android:colorControlNormal">#A6B8CF</item>
+    <item name="android:colorControlActivated">#38BDF8</item>
+    <item name="android:fontFamily">sans</item>
+    <item name="android:listPreferredItemHeightSmall">56dp</item>
+</style>
+<style name="AtomicDialogLight" parent="android:style/Theme.Material.Light.Dialog.Alert">
+    <item name="android:windowBackground">@drawable/atomic_dialog_light</item>
+    <item name="android:colorBackground">#F1F5F9</item>
+    <item name="android:colorAccent">#0369A1</item>
+    <item name="android:textColorPrimary">#101820</item>
+    <item name="android:textColorSecondary">#43536A</item>
+    <item name="android:colorControlNormal">#43536A</item>
+    <item name="android:colorControlActivated">#0369A1</item>
+    <item name="android:fontFamily">sans</item>
+    <item name="android:listPreferredItemHeightSmall">56dp</item>
+</style>
+</resources>
