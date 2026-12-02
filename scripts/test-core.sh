@@ -36,3 +36,6 @@ java -cp "$tmp/archive" com.jbatomic.sms.ArchiveIncomingTest
 
 javac -d "$tmp" app/src/main/java/com/jbatomic/sms/AddressIdentity.java app/src/main/java/com/jbatomic/sms/SpamRanges.java tests/SpamRangesTest.java
 java -cp "$tmp" com.jbatomic.sms.SpamRangesTest
+
+javac -d "$tmp" app/src/main/java/com/jbatomic/sms/SmsPreviewState.java tests/SmsPreviewStateTest.java
+java -cp "$tmp" com.jbatomic.sms.SmsPreviewStateTest

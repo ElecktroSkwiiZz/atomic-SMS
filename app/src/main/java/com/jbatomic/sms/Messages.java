@@ -170,14 +170,15 @@ final class Messages {
 
     }
     @android.annotation.SuppressLint("MissingPermission")
-    static void send(Context c,String address,String body,int sub) throws Exception{
+    static void send(Context c,String address,String body,int sub) throws Exception{send(c,address,body,sub,id->{});}
+    static void send(Context c,String address,String body,int sub,java.util.function.LongConsumer stored) throws Exception{
         if(!role(c)||c.checkSelfPermission(android.Manifest.permission.SEND_SMS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)throw new SecurityException("Default SMS role and SEND_SMS required");
         if(!SubscriptionManager.isValidSubscriptionId(sub))throw new IllegalArgumentException("Select a SIM");
         SmsManager mgr=c.getSystemService(SmsManager.class);
         mgr=Build.VERSION.SDK_INT>=31?mgr.createForSubscriptionId(sub):SmsManager.getSmsManagerForSubscriptionId(sub);
         ArrayList<String> parts=mgr.divideMessage(body);
         ContentValues v=new ContentValues();v.put("address",address);v.put("body",body);v.put("date",System.currentTimeMillis());v.put("type",4);v.put("read",1);v.put("sub_id",sub);
-        Uri row=c.getContentResolver().insert(SMS,v);if(row==null)throw new IllegalStateException("SMS insert failed");
+        Uri row=c.getContentResolver().insert(SMS,v);if(row==null)throw new IllegalStateException("SMS insert failed");stored.accept(ContentUris.parseId(row));
         android.content.SharedPreferences state=c.getSharedPreferences("pending",0);state.edit().putInt(row.toString()+":remaining",parts.size()).apply();
         ArrayList<PendingIntent> callbacks=new ArrayList<>();
         for(int p=0;p<parts.size();p++){
@@ -188,6 +189,7 @@ final class Messages {
         try{mgr.sendMultipartTextMessage(address,null,parts,callbacks,receipts);}
         catch(Exception e){ContentValues fail=new ContentValues();fail.put("type",5);c.getContentResolver().update(row,fail,null,null);state.edit().remove(row.toString()+":remaining").remove(row+":delivery_remaining").apply();throw e;}
     }
+    static int smsType(Context c,long id){try(Cursor x=c.getContentResolver().query(ContentUris.withAppendedId(SMS,id),new String[]{"type"},null,null,null)){return x!=null&&x.moveToFirst()?x.getInt(0):-1;}catch(RuntimeException e){return -1;}}
     static long latestMmsId(Context c){try(Cursor x=c.getContentResolver().query(MMS,new String[]{"_id"},null,null,"_id DESC")){return x==null?-1:x.moveToFirst()?x.getLong(0):0;}catch(RuntimeException e){return -1;}}
     static void sendMms(Context c,String address,String body,int sub,Uri image,String subject)throws Exception{
         if(!role(c)||!SubscriptionManager.isValidSubscriptionId(sub))throw new IllegalStateException("Default app and SIM required");
