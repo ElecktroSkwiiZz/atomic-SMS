@@ -39,3 +39,6 @@ java -cp "$tmp" com.jbatomic.sms.SpamRangesTest
 
 javac -d "$tmp" app/src/main/java/com/jbatomic/sms/SmsPreviewState.java tests/SmsPreviewStateTest.java
 java -cp "$tmp" com.jbatomic.sms.SmsPreviewStateTest
+
+javac -d "$tmp" app/src/main/java/com/jbatomic/sms/IncomingMerge.java tests/IncomingMergeTest.java
+java -cp "$tmp" com.jbatomic.sms.IncomingMergeTest

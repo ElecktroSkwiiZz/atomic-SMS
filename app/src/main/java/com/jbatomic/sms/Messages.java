@@ -65,6 +65,22 @@ final class Messages {
         }catch(RuntimeException e){}
         return numbers.isEmpty()?"?":String.join(", ",numbers);
     }
+    // Read exactly the persisted incoming row, without scanning other conversations or MMS.
+    static Item readIncoming(Context c,Uri row){
+        boolean multimedia="mms".equals(row.getAuthority());
+        if(!"content".equals(row.getScheme())||(!multimedia&&!"sms".equals(row.getAuthority()))||row.getPathSegments().size()!=1)return null;
+        try(Cursor x=c.getContentResolver().query(row,null,null,null,null)){
+            if(x==null||!x.moveToFirst())return null;Item item=new Item();item.id=number(x,"_id");item.mms=multimedia;item.sub=integer(x,"sub_id",-1);item.read=integer(x,"read",1)!=0;item.type=integer(x,multimedia?"msg_box":"type",1);if(item.type!=1)return null;
+            item.date=number(x,"date")*(multimedia?1000:1);item.delivery=multimedia?-1:integer(x,"status",-1);
+            if(multimedia){int type=integer(x,"m_type",0);if(type!=132&&type!=130)return null;item.address=address(c,item.id,1);item.body=str(x,"sub");
+                try(Cursor parts=c.getContentResolver().query(Uri.parse("content://mms/"+item.id+"/part"),new String[]{"_id","ct","text"},null,null,null)){
+                    if(parts!=null)while(parts.moveToNext()){String mime=str(parts,"ct");Uri part=Uri.parse("content://mms/part/"+number(parts,"_id"));if("text/plain".equals(mime)){String t=str(parts,"text");if(!t.isEmpty())item.body+=(item.body.isEmpty()?"":"\n")+t;else item.parts.add(part);}else if(!"application/smil".equals(mime))item.parts.add(part);}
+                }
+                if(item.body.isEmpty())item.body=type==130?Ui.t("MMS à télécharger","MMS pending download"):Ui.t("Pièce jointe MMS","MMS attachment");
+            }else{item.address=str(x,"address");item.body=str(x,"body");}
+            item.name=item.address;item.line=simLabel(c,item.sub);return item;
+        }catch(RuntimeException e){return null;}
+    }
     interface HistoryProgress { void accept(List<Item> items, boolean finished, String warning); }
     static void loadHistory(Context c, android.os.CancellationSignal signal, boolean partialSnapshots, HistoryProgress progress){
         List<Item> list=new ArrayList<>();
@@ -141,10 +157,11 @@ final class Messages {
     static void mute(Context c,String a,boolean v){migrateIdentityPreferences(c);c.getSharedPreferences("mute",0).edit().putBoolean(normalized(a),v).apply();}
     static String contactChannel(String address,int sub){try{byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest((normalized(address)+"|"+sub).getBytes(java.nio.charset.StandardCharsets.UTF_8));return "contact_"+android.util.Base64.encodeToString(hash,android.util.Base64.NO_WRAP|android.util.Base64.URL_SAFE|android.util.Base64.NO_PADDING);}catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException(e);}}
     // Called only after the SMS or MMS has been stored, independently of notification permissions.
-    static void received(Context c,String address,String body,int sub){
-        SpamStore.observe(c,address);if(SpamStore.state(c).blocked(address))return;
+    static void received(Context c,Uri row,String address,String body,int sub){
+        SpamStore.observe(c,address);if(SpamStore.state(c).blocked(address)){IncomingEvents.publish(row);return;}
         try{if(!ArchiveStore.onIncoming(c,address,sub))android.util.Log.w("AtomicSms","Could not persist incoming conversation unarchive");}
         catch(RuntimeException e){android.util.Log.w("AtomicSms","Incoming conversation unarchive failed");}
+        IncomingEvents.publish(row);
         notifyIncoming(c,address,body,sub);
     }
     @android.annotation.SuppressLint("MissingPermission")
