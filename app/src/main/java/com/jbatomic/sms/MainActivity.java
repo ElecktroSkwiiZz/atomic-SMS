@@ -381,20 +381,42 @@ public final class MainActivity extends Activity {
         public View getView(int p,View old,android.view.ViewGroup parent){Holder h=old==null?new Holder():(Holder)old.getTag();Messages.Item m=rows.get(p);String day=dayFormat.format(new Date(m.date));h.date.setText(day);h.date.setVisibility(p==0||!day.equals(dayFormat.format(new Date(rows.get(p-1).date)))?View.VISIBLE:View.GONE);
             int color=m.outgoing()?chatColorFor(m.sub):Ui.PANEL;h.row.setGravity(m.outgoing()?Gravity.END:Gravity.START);h.bubble.setBackground(Ui.shape(MainActivity.this,color,Ui.rounding));h.bubble.setPadding(dp(m.parts.isEmpty()?12:6),dp(m.parts.isEmpty()?7:6),dp(m.parts.isEmpty()?12:6),dp(6));h.body.setPadding(dp(m.parts.isEmpty()?0:6),0,dp(m.parts.isEmpty()?0:6),0);h.body.setTextColor(Ui.foreground(color));h.body.setText(m.body);h.bubble.setOnLongClickListener(v->{if(m.localPreview)previewActions(m);else messageActions(m);return true;});h.body.setOnLongClickListener(v->{if(m.localPreview)previewActions(m);else messageActions(m);return true;});h.body.setVisibility(m.body.isEmpty()||(!m.parts.isEmpty()&&(m.body.equals("Pièce jointe MMS")||m.body.equals("MMS attachment")))?View.GONE:View.VISIBLE);h.stamp.setTextColor(Ui.foreground(color));h.stamp.setText(m.localPreview?(m.type==2?"✓ ":m.type==5?"! ":"◷ ")+previewStatus(m):(getSharedPreferences("starred_messages",0).getBoolean(starKey(m),false)?"★  ":"")+(showTime?clock.format(new Date(m.date)):"")+(allHistory&&showSim?" · "+m.line:"")+(!m.mms&&m.type==2&&m.delivery==0?" · ✓✓":!m.mms&&m.type==2&&m.delivery==64?" · "+t("Non distribué","Not delivered"):"")+(m.type==5?" · "+t("Échec","Failed"):!m.mms&&(m.type==4||m.type==6)?" · "+t("Envoi…","Sending…"):m.mms&&m.type==4?" · "+t("Envoi…","Sending…"):""));
             h.attachments.removeAllViews();h.attachments.setVisibility(m.parts.isEmpty()?View.GONE:View.VISIBLE);
-            for(Uri part:m.parts)MediaPreview.add(MainActivity.this,h.attachments,part,false,()->openMedia(part));return h.root;
+            for(Uri part:m.parts)MediaPreview.add(MainActivity.this,h.attachments,part,false,()->openMedia(part),()->{if(m.localPreview)previewActions(m);else messageActions(m);});return h.root;
         }
     }
+    private boolean reactionAvailable(Messages.Item item){
+        return !chatFromTrash&&!item.localPreview&&!item.outgoing()&&item.type==1&&item.address!=null&&item.address.matches("[+0-9 ()-]+")&&item.sub>=0;
+    }
+    private void sendReaction(Messages.Item item,String emoji){
+        if(lockNeeded()||!"chat".equals(page)||!reactionAvailable(item)||!matchesChat(item)||submitting||voice!=null)return;
+        if(!Messages.role(this)){askRole();return;}if(!permission(Manifest.permission.SEND_SMS)){permissions();return;}
+        if(Messages.sims(this).stream().noneMatch(sim->sim.getSubscriptionId()==item.sub)){Ui.toast(this,t("La SIM de ce message n’est plus disponible","This message’s SIM is no longer available"));return;}
+        saveDraft();
+        String fallback=item.mms?t("Pièce jointe MMS","MMS attachment"):t("Message","Message");
+        String text=ReactionText.compose(emoji,item.body,fallback);
+        sendTextPreview(item.address,text,item.sub,false);
+    }
     private void messageActions(Messages.Item item){
-        if(chatFromTrash)return;
+        if(chatFromTrash||lockNeeded())return;
         String[] actions={t("Copier le texte","Copy text"),t("Répondre avec citation","Reply with quote"),t("Partager le texte","Share text"),t("Informations","Information"),t("Mettre en favori / retirer","Star / unstar"),t("Copier le code de vérification","Copy verification code")};
-        Ui.dialog(this).setTitle(t("Options du message","Message options")).setItems(actions,(d,w)->{
+        java.util.function.IntConsumer action=w->{
             if(w==0){getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("SMS",item.body));Ui.toast(this,t("Texte copié","Text copied"));}
             else if(w==1&&composer!=null){closeMediaPanel();String quote=item.body.replace("\n"," ");if(quote.length()>240)quote=quote.substring(0,240)+"…";composer.getText().insert(0,"> "+quote+"\n\n");composer.setSelection(composer.length());saveDraft();composer.requestFocus();android.view.inputmethod.InputMethodManager keyboard=getSystemService(android.view.inputmethod.InputMethodManager.class);if(keyboard!=null)keyboard.showSoftInput(composer,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);}
             else if(w==2)startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,item.body),t("Partager","Share")));
             else if(w==3)Ui.dialog(this).setTitle(item.mms?"MMS":"SMS").setMessage(DateFormat.getDateTimeInstance().format(new Date(item.date))+"\n"+item.line+"\n"+(item.outgoing()?t("Envoyé / sortant","Outgoing"):t("Reçu","Incoming"))).setPositiveButton("OK",null).show();
             else if(w==5){String code=MessageHints.code(item.body);if(code==null||item.outgoing()){Ui.toast(this,t("Aucun code reçu reconnu","No received code recognized"));return;}ClipData clip=ClipData.newPlainText(t("Code","Code"),code);PersistableBundle meta=new PersistableBundle();meta.putBoolean("android.content.extra.IS_SENSITIVE",true);clip.getDescription().setExtras(meta);getSystemService(android.content.ClipboardManager.class).setPrimaryClip(clip);Ui.toast(this,t("Code copié","Code copied"));}
             else if(w==4){SharedPreferences p=getSharedPreferences("starred_messages",0);String key=starKey(item);boolean star=!p.getBoolean(key,false);p.edit().putBoolean(key,star).apply();if(chatAdapter!=null)chatAdapter.notifyDataSetChanged();Ui.toast(this,star?t("Message ajouté aux favoris","Message starred"):t("Message retiré des favoris","Message unstarred"));}
-        }).show();
+        };
+        if(!reactionAvailable(item)){Ui.dialog(this).setTitle(t("Options du message","Message options")).setItems(actions,(d,w)->action.accept(w)).show();return;}
+        LinearLayout root=Ui.column(this);root.setPadding(dp(16),dp(4),dp(16),dp(8));
+        TextView hint=Ui.text(this,t("Réagir par SMS · ","React by SMS · ")+Messages.simLabel(this,item.sub),12,Ui.foreground(Ui.PANEL),false);root.addView(hint);
+        TextView explanation=Ui.text(this,t("Un appui envoie l’emoji avec une courte citation.","Tap to send the emoji with a short quote."),12,Ui.foreground(Ui.PANEL),false);explanation.setPadding(0,dp(4),0,dp(8));root.addView(explanation);
+        LinearLayout strip=Ui.row(this);root.addView(strip,new LinearLayout.LayoutParams(-1,-2));
+        final AlertDialog dialog=Ui.dialog(this).setTitle(t("Options du message","Message options")).setView(root).setNegativeButton(android.R.string.cancel,null).create();
+        for(String emoji:ReactionText.EMOJI){TextView chip=Ui.text(this,emoji,24,Ui.foreground(Ui.BG),false);Ui.center(chip);Ui.surface(this,chip,Ui.BG,22);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);lp.setMargins(dp(2),dp(2),dp(2),dp(2));strip.addView(chip,lp);chip.setContentDescription(t("Envoyer la réaction ","Send reaction ")+emoji);chip.setFilterTouchesWhenObscured(true);chip.setOnClickListener(v->{dialog.dismiss();sendReaction(item,emoji);});}
+        ListView menu=new ListView(this);menu.setDivider(null);menu.setAdapter(new android.widget.ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,actions){@Override public View getView(int position,View convert,android.view.ViewGroup parent){TextView v=Ui.text(MainActivity.this,getItem(position),15,Ui.foreground(Ui.PANEL),false);v.setGravity(Gravity.CENTER_VERTICAL);v.setPadding(dp(8),dp(8),dp(8),dp(8));v.setMinHeight(dp(48));return v;}});
+        root.addView(menu,new LinearLayout.LayoutParams(-1,dp(Math.min(300,Math.max(120,getResources().getConfiguration().screenHeightDp/3)))));
+        menu.setOnItemClickListener((parent,view,position,id)->{dialog.dismiss();action.accept(position);});dialog.show();Ui.styleDialog(this,dialog);
     }
     private String starKey(Messages.Item m){return (m.mms?"m":"s")+":"+m.id+":"+m.date;}
     private void showStarred(){ArrayList<Messages.Item> found=new ArrayList<>();SharedPreferences p=getSharedPreferences("starred_messages",0);for(Messages.Item m:chatItems())if(matchesChat(m)&&p.getBoolean(starKey(m),false))found.add(m);if(found.isEmpty()){Ui.toast(this,t("Aucun message favori","No starred messages"));return;}String[] labels=new String[found.size()];for(int i=0;i<found.size();i++)labels[i]=DateFormat.getDateInstance().format(new Date(found.get(i).date))+" · "+found.get(i).body;Ui.dialog(this).setTitle(t("Messages favoris","Starred messages")).setItems(labels,(d,w)->{if(chatAdapter!=null)for(int j=0;j<chatAdapter.rows.size();j++)if(starKey(chatAdapter.rows.get(j)).equals(starKey(found.get(w)))){followLatest=false;chatList.setSelection(j);break;}}).setNegativeButton(android.R.string.cancel,null).show();}
@@ -515,10 +537,14 @@ public final class MainActivity extends Activity {
         if(!readyToSend())return;
         final String recipient=address,body=draft,obj=subject;final int line=sub;final Uri photo=image;final boolean mms=photo!=null||!obj.isEmpty();
         submitting=true;if(mms){sendMmsWithPreview(recipient,body,line,photo,obj);return;}
+        sendTextPreview(recipient,body,line,true);
+    }
+    private void sendTextPreview(String recipient,String body,int line,boolean clearDraft){
+        submitting=true;
         Messages.Item item=new Messages.Item();item.localPreview=true;item.read=true;item.id=nextPreviewId--;item.type=4;item.date=System.currentTimeMillis();item.sub=line;item.address=recipient;item.name=chatName();item.line=Messages.simLabel(this,line);item.body=body;
         PendingSms pending=new PendingSms(item);pendingSms.add(pending);
         // Keep the existing composer and list instead of rebuilding the entire chat.
-        Drafts.save(this,recipient,line,"","");draft="";image=null;subject="";if(composer!=null)composer.setText("");
+        if(clearDraft){Drafts.save(this,recipient,line,"","");draft="";image=null;subject="";if(composer!=null)composer.setText("");}
         if(!allHistory&&historySub!=line){historySub=line;forceLatestOnShow=true;show();}else{followLatest=true;render();jumpToLatest();}
         final Context app=getApplicationContext();
         smsWorker.execute(()->{

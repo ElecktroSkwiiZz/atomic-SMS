@@ -45,3 +45,6 @@ java -cp "$tmp" com.jbatomic.sms.IncomingMergeTest
 
 javac -d "$tmp" app/src/main/java/com/jbatomic/sms/MediaBounds.java tests/MediaBoundsTest.java
 java -cp "$tmp" com.jbatomic.sms.MediaBoundsTest
+
+javac -d "$tmp" app/src/main/java/com/jbatomic/sms/ReactionText.java tests/ReactionTextTest.java
+java -cp "$tmp" com.jbatomic.sms.ReactionTextTest
