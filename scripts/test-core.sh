@@ -48,3 +48,6 @@ java -cp "$tmp" com.jbatomic.sms.MediaBoundsTest
 
 javac -d "$tmp" app/src/main/java/com/jbatomic/sms/ReactionText.java tests/ReactionTextTest.java
 java -cp "$tmp" com.jbatomic.sms.ReactionTextTest
+
+javac -d "$tmp" app/src/main/java/com/jbatomic/sms/SelectionTap.java tests/SelectionTapTest.java
+java -cp "$tmp" com.jbatomic.sms.SelectionTapTest
