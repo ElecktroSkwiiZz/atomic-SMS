@@ -162,10 +162,10 @@ final class Messages {
         try{if(!ArchiveStore.onIncoming(c,address,sub))android.util.Log.w("AtomicSms","Could not persist incoming conversation unarchive");}
         catch(RuntimeException e){android.util.Log.w("AtomicSms","Incoming conversation unarchive failed");}
         IncomingEvents.publish(row);
-        notifyIncoming(c,address,body,sub);
+        notifyIncoming(c,row,address,body,sub);
     }
     @android.annotation.SuppressLint("MissingPermission")
-    private static void notifyIncoming(Context c,String a,String body,int sub){
+    private static void notifyIncoming(Context c,Uri row,String a,String body,int sub){
         if(muted(c,a)||(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED))return;
         NotificationManager n=c.getSystemService(NotificationManager.class);
         n.createNotificationChannel(new NotificationChannel("messages",Ui.t("Messages entrants","Incoming messages"),NotificationManager.IMPORTANCE_HIGH));String custom=contactChannel(a,sub);String channel=n.getNotificationChannel(custom)==null?"messages":custom;
@@ -173,6 +173,7 @@ final class Messages {
         PendingIntent p=PendingIntent.getActivity(c,0,i,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         Notification publicNote=new Notification.Builder(c,channel).setSmallIcon(R.drawable.ic_message_notification).setContentTitle("ATOMIC SMS").setContentText(Ui.t("Nouveau message","New message")).build();
         int id=(normalized(a)+"|"+sub).hashCode();if(c.getSharedPreferences("privacy",0).getBoolean("hide_notification",false)||c.getSharedPreferences("privacy",0).getBoolean("app_lock",false)){n.notify(id,new Notification.Builder(c,channel).setSmallIcon(R.drawable.ic_message_notification).setContentTitle("ATOMIC SMS").setContentText(Ui.t("Nouveau message","New message")).setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicNote).setContentIntent(p).setAutoCancel(true).build());return;}String title=name(c,a);
+        android.graphics.Bitmap picture=null;if("mms".equals(row.getAuthority())){Item media=readIncoming(c,row);if(media!=null){body=media.body;picture=MmsPicture.notification(c,media.parts);}}
         try{
             android.app.Person self=new android.app.Person.Builder().setName(Ui.t("Vous","You")).setKey("self").build();
             android.graphics.Bitmap avatar=android.graphics.Bitmap.createBitmap(96,96,android.graphics.Bitmap.Config.ARGB_8888);android.graphics.Canvas canvas=new android.graphics.Canvas(avatar);android.graphics.Paint paint=new android.graphics.Paint(3);paint.setColor(0xff254563);canvas.drawCircle(48,48,48,paint);paint.setColor(0xffffffff);paint.setTextSize(42);paint.setTextAlign(android.graphics.Paint.Align.CENTER);paint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);canvas.drawText(title==null||title.isEmpty()?"?":title.substring(0,title.offsetByCodePoints(0,1)).toUpperCase(Locale.ROOT),48,63,paint);
@@ -181,6 +182,7 @@ final class Messages {
             for(android.service.notification.StatusBarNotification previous:n.getActiveNotifications()){if(previous.getId()!=id)continue;androidx.core.app.NotificationCompat.MessagingStyle old=androidx.core.app.NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(previous.getNotification());if(old!=null){List<androidx.core.app.NotificationCompat.MessagingStyle.Message> history=old.getMessages();for(int j=Math.max(0,history.size()-5);j<history.size();j++){androidx.core.app.NotificationCompat.MessagingStyle.Message msg=history.get(j);style.addMessage(msg.getText(),msg.getTimestamp(),sender);}}break;}
             style.addMessage(body,System.currentTimeMillis(),sender);
             Notification.Builder builder=new Notification.Builder(c,channel).setSmallIcon(R.drawable.ic_message_notification).setLargeIcon(avatar).setContentTitle(title).setContentText(body).setSubText(simLabel(c,sub)).setStyle(style).setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicNote).setContentIntent(p).setAutoCancel(true);
+            if(picture!=null)builder.setStyle(new Notification.BigPictureStyle().bigPicture(picture).setBigContentTitle(title).setSummaryText(body));
             if(a.matches("[+0-9 ()-]+")&&sims(c).stream().anyMatch(x->x.getSubscriptionId()==sub)){Intent reply=new Intent(c,QuickReply.class).setAction("reply").setData(new Uri.Builder().scheme("atomic-sms").authority("reply").appendPath(a).appendPath(String.valueOf(sub)).build());PendingIntent rp=PendingIntent.getBroadcast(c,0,reply,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_MUTABLE|PendingIntent.FLAG_ONE_SHOT);RemoteInput input=new RemoteInput.Builder("reply_text").setLabel(Ui.t("Répondre","Reply")).build();Notification.Action.Builder action=new Notification.Action.Builder(R.drawable.ic_message_notification,Ui.t("Répondre","Reply"),rp).addRemoteInput(input).setAllowGeneratedReplies(false);if(Build.VERSION.SDK_INT>=31)action.setAuthenticationRequired(true);builder.addAction(action.build());}
             n.notify(id,builder.build());
         }catch(RuntimeException e){try{n.notify(id,new Notification.Builder(c,channel).setSmallIcon(R.drawable.ic_message_notification).setContentTitle(title).setContentText(body).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicNote).setContentIntent(p).setAutoCancel(true).build());}catch(RuntimeException ignored){}}
