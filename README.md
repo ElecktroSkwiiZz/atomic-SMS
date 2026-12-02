@@ -56,3 +56,6 @@ Integrated microphone control replacing send when composer is empty, inline reco
 
 ## 0.6.4-alpha
 App-owned menus now use a shared rounded dialog theme with light/dark variants, panel/accent colors for alert windows, consistent button styling, themed fields and date/time pickers. Android permission and system screens remain controlled by Android. The + button opens a full recipient list with photos, favorites, recent SMS/MMS contacts, source-account/SIM filters, accent-insensitive name and normalized-number search, and manual number entry with inline validation. Recipient filters persist separately from the Contacts tab; multiple phone numbers remain separate visible choices. No new runtime permissions or dependencies.
+
+## 0.6.5-alpha
+A newly persisted incoming SMS or downloaded MMS automatically unarchives its matching normalized address and subscription before notification handling, even when notifications are muted or denied. Other contacts, SIMs, trash and notification preferences remain unchanged. No historical unread-message scan or automatic unarchive on ordinary synchronization; an unknown SIM only matches an unknown-SIM archive. Archive changes refresh the foreground inbox. Regression tests exercise exact matching, manual rearchive, idempotency and preference write failure. No new permissions or dependencies.

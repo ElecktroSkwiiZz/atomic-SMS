@@ -28,3 +28,8 @@ java -cp "$tmp" com.jbatomic.sms.AmrFramesTest
 
 javac -d "$tmp" app/src/main/java/com/jbatomic/sms/RecipientRules.java tests/RecipientRulesTest.java
 java -cp "$tmp" com.jbatomic.sms.RecipientRulesTest
+
+# Isolated Android preference test doubles; not included in the APK.
+mkdir -p "$tmp/archive"
+javac -d "$tmp/archive" tests/archive-stubs/android/content/Context.java tests/archive-stubs/android/content/SharedPreferences.java tests/archive-stubs/com/jbatomic/sms/Messages.java app/src/main/java/com/jbatomic/sms/AddressIdentity.java app/src/main/java/com/jbatomic/sms/ArchiveStore.java tests/ArchiveIncomingTest.java
+java -cp "$tmp/archive" com.jbatomic.sms.ArchiveIncomingTest

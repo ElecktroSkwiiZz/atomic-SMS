@@ -140,8 +140,14 @@ final class Messages {
     static boolean muted(Context c,String a){migrateIdentityPreferences(c);return c.getSharedPreferences("mute",0).getBoolean(normalized(a),false);}
     static void mute(Context c,String a,boolean v){migrateIdentityPreferences(c);c.getSharedPreferences("mute",0).edit().putBoolean(normalized(a),v).apply();}
     static String contactChannel(String address,int sub){try{byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest((normalized(address)+"|"+sub).getBytes(java.nio.charset.StandardCharsets.UTF_8));return "contact_"+android.util.Base64.encodeToString(hash,android.util.Base64.NO_WRAP|android.util.Base64.URL_SAFE|android.util.Base64.NO_PADDING);}catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException(e);}}
+    // Called only after the SMS or MMS has been stored, independently of notification permissions.
+    static void received(Context c,String address,String body,int sub){
+        try{if(!ArchiveStore.onIncoming(c,address,sub))android.util.Log.w("AtomicSms","Could not persist incoming conversation unarchive");}
+        catch(RuntimeException e){android.util.Log.w("AtomicSms","Incoming conversation unarchive failed");}
+        notifyIncoming(c,address,body,sub);
+    }
     @android.annotation.SuppressLint("MissingPermission")
-    static void notifyIncoming(Context c,String a,String body,int sub){
+    private static void notifyIncoming(Context c,String a,String body,int sub){
         if(muted(c,a)||(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED))return;
         NotificationManager n=c.getSystemService(NotificationManager.class);
         n.createNotificationChannel(new NotificationChannel("messages",Ui.t("Messages entrants","Incoming messages"),NotificationManager.IMPORTANCE_HIGH));String custom=contactChannel(a,sub);String channel=n.getNotificationChannel(custom)==null?"messages":custom;
