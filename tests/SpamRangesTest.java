@@ -1,0 +1,6 @@
+package com.jbatomic.sms;
+import java.util.*;
+public final class SpamRangesTest {
+    static void check(boolean b){if(!b)throw new AssertionError();}
+    public static void main(String[] args){check(SpamRanges.official("+33 1 62 12 34 56").equals("0162"));check(SpamRanges.official("0033163123456").equals("0163"));check(SpamRanges.number("3646").isEmpty());check(SpamRanges.number("+491621234567").isEmpty());check(!SpamRanges.validPrefix("06"));check(SpamRanges.first("0162").equals("0162000000"));check(SpamRanges.last("0162").equals("0162999999"));check(SpamRanges.blocked("+33162123456",Set.of(),Set.of("0162"),Set.of()));check(!SpamRanges.blocked("0162123456",Set.of(),Set.of("0162"),Set.of("0162123456")));check(!SpamRanges.blocked("0163123456",Set.of(),Set.of("0162"),Set.of()));check(SpamRanges.suggestions(Set.of("0162123456"),Set.of(),Set.of(),Set.of(),Set.of()).get("0162")==1);check(SpamRanges.suggestions(Set.of(),Set.of("0612345678","0612345679"),Set.of(),Set.of(),Set.of()).get("061234")==2);check(SpamRanges.suggestions(Set.of(),Set.of("0612345678"),Set.of(),Set.of(),Set.of()).isEmpty());check(SpamRanges.suggestions(Set.of("0162123456"),Set.of(),Set.of(),Set.of(),Set.of("0162")).isEmpty());System.out.println("Spam range tests passed");}
+}

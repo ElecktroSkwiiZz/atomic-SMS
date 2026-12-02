@@ -142,6 +142,7 @@ final class Messages {
     static String contactChannel(String address,int sub){try{byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest((normalized(address)+"|"+sub).getBytes(java.nio.charset.StandardCharsets.UTF_8));return "contact_"+android.util.Base64.encodeToString(hash,android.util.Base64.NO_WRAP|android.util.Base64.URL_SAFE|android.util.Base64.NO_PADDING);}catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException(e);}}
     // Called only after the SMS or MMS has been stored, independently of notification permissions.
     static void received(Context c,String address,String body,int sub){
+        SpamStore.observe(c,address);if(SpamStore.state(c).blocked(address))return;
         try{if(!ArchiveStore.onIncoming(c,address,sub))android.util.Log.w("AtomicSms","Could not persist incoming conversation unarchive");}
         catch(RuntimeException e){android.util.Log.w("AtomicSms","Incoming conversation unarchive failed");}
         notifyIncoming(c,address,body,sub);

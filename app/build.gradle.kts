@@ -6,8 +6,8 @@ android {
         applicationId = "com.jbatomic.sms"
         minSdk = 29
         targetSdk = 35
-        versionCode = 23
-        versionName = "0.6.5-alpha.1"
+        versionCode = 24
+        versionName = "0.6.6-alpha"
         val cert = System.getenv("ANDROID_CERT_SHA256") ?: ""
         require(cert.isEmpty() || cert.matches(Regex("[a-f0-9]{64}")))
         buildConfigField("String", "CERT_SHA256", "\"$cert\"")

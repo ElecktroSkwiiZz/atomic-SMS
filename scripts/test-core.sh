@@ -33,3 +33,6 @@ java -cp "$tmp" com.jbatomic.sms.RecipientRulesTest
 mkdir -p "$tmp/archive"
 javac -d "$tmp/archive" tests/archive-stubs/android/content/Context.java tests/archive-stubs/android/content/SharedPreferences.java tests/archive-stubs/com/jbatomic/sms/Messages.java app/src/main/java/com/jbatomic/sms/AddressIdentity.java app/src/main/java/com/jbatomic/sms/ArchiveStore.java tests/ArchiveIncomingTest.java
 java -cp "$tmp/archive" com.jbatomic.sms.ArchiveIncomingTest
+
+javac -d "$tmp" app/src/main/java/com/jbatomic/sms/AddressIdentity.java app/src/main/java/com/jbatomic/sms/SpamRanges.java tests/SpamRangesTest.java
+java -cp "$tmp" com.jbatomic.sms.SpamRangesTest
