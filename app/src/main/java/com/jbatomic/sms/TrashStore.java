@@ -9,6 +9,8 @@ final class TrashStore {
     private static SharedPreferences prefs(Context c){return c.getSharedPreferences("trash_items",0);}
     private static String key(Messages.Item m){return (m.mms?"m":"s")+":"+m.id+":"+(m.mms?m.date/1000:m.date);}
     static boolean contains(Context c,Messages.Item m){return prefs(c).contains(key(m));}
+    static Set<String> snapshot(Context c){return new HashSet<>(prefs(c).getAll().keySet());}
+    static boolean contains(Set<String> keys,Messages.Item m){return keys.contains(key(m));}
     static synchronized void move(Context c,List<Messages.Item> items){SharedPreferences p=prefs(c);SharedPreferences.Editor e=p.edit();long now=System.currentTimeMillis();for(Messages.Item m:items)if(!p.contains(key(m)))e.putLong(key(m),now);e.apply();}
     static synchronized void restore(Context c,List<Messages.Item> items){SharedPreferences.Editor e=prefs(c).edit();for(Messages.Item m:items)e.remove(key(m));e.apply();}
     static int days(Context c){return c.getSharedPreferences("trash_settings",0).getInt("days",0);}

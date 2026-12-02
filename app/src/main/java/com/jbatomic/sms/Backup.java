@@ -25,26 +25,33 @@ final class Backup {
         return importSms(c,raw);}
     static int importSms(Context c,byte[] raw)throws Exception{
         if(!Messages.role(c))throw new SecurityException("Default SMS role required");if(raw.length>MAX_BYTES)throw new IOException("Backup too large");
+        parse(raw,null);
+        Set<String> seen=new HashSet<>();try(Cursor x=c.getContentResolver().query(Messages.SMS,new String[]{"address","body","date","type"},null,null,null)){
+            if(x==null)throw new IOException("Cannot read SMS");
+            while(x.moveToNext()){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();seen.add(key(Messages.str(x,"address"),Messages.str(x,"body"),Messages.str(x,"date"),Messages.str(x,"type")));}
+        }
+        final int[] count={0};
+        parse(raw,v->{String k=key(v.getAsString("address"),v.getAsString("body"),v.getAsString("date"),v.getAsString("type"));if(!seen.contains(k)){if(!Messages.role(c))throw new SecurityException("Default SMS role required");if(c.getContentResolver().insert(Messages.SMS,v)!=null){seen.add(k);count[0]++;}}});
+        return count[0];
+    }
+    private interface RowSink {void accept(ContentValues row)throws Exception;}
+    private static void parse(byte[] raw,RowSink sink)throws Exception{
         XmlPullParser p=Xml.newPullParser();p.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL,false);p.setInput(new ByteArrayInputStream(raw),"UTF-8");
-        List<ContentValues> rows=new ArrayList<>();boolean root=false;
+        int count=0;boolean root=false;
         for(int event=p.getEventType();event!=XmlPullParser.END_DOCUMENT;event=p.nextToken()){
+            if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
             if(event==XmlPullParser.DOCDECL)throw new IOException("DOCTYPE not permitted");
             if(event!=XmlPullParser.START_TAG)continue;
             if(p.getDepth()==1){if(!"smses".equals(p.getName()))throw new IOException("Unsupported backup");root=true;}
             if(p.getDepth()!=2||!"sms".equals(p.getName()))continue;
-            if(rows.size()>=MAX_ROWS)throw new IOException("Too many messages");
+            if(++count>MAX_ROWS)throw new IOException("Too many messages");
             String a=p.getAttributeValue(null,"address"),b=p.getAttributeValue(null,"body"),d=p.getAttributeValue(null,"date"),t=p.getAttributeValue(null,"type");
             if(a==null||b==null||d==null||t==null)throw new IOException("Invalid SMS");
             long date=Long.parseLong(d);int type=Integer.parseInt(t);if(date<0||type<1||type>6)throw new IOException("Invalid SMS type/date");
+            if(sink==null)continue;
             ContentValues v=new ContentValues();v.put("address",a);v.put("body",b);v.put("date",date);v.put("type",type);v.put("read","0".equals(p.getAttributeValue(null,"read"))?0:1);v.put("seen",1);
             // Subscription IDs are device-local. Never silently assign a restored message to another SIM.
-            v.put("sub_id",-1);rows.add(v);
+            v.put("sub_id",-1);sink.accept(v);
         }if(!root)throw new IOException("Invalid XML");
-        Set<String> seen=new HashSet<>();try(Cursor x=c.getContentResolver().query(Messages.SMS,new String[]{"address","body","date","type"},null,null,null)){
-            if(x==null)throw new IOException("Cannot read SMS");
-            while(x.moveToNext())seen.add(key(x.getString(0),x.getString(1),x.getString(2),x.getString(3)));
-        }
-        int n=0;for(ContentValues v:rows){String k=key(v.getAsString("address"),v.getAsString("body"),v.getAsString("date"),v.getAsString("type"));if(seen.add(k)&&c.getContentResolver().insert(Messages.SMS,v)!=null)n++;}
-        return n;
     }
 }

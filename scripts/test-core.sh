@@ -51,3 +51,6 @@ java -cp "$tmp" com.jbatomic.sms.ReactionTextTest
 
 javac -d "$tmp" app/src/main/java/com/jbatomic/sms/SelectionTap.java tests/SelectionTapTest.java
 java -cp "$tmp" com.jbatomic.sms.SelectionTapTest
+
+javac -d "$tmp" app/src/main/java/com/jbatomic/sms/HistoryThrottle.java tests/HistoryThrottleTest.java
+java -cp "$tmp" com.jbatomic.sms.HistoryThrottleTest

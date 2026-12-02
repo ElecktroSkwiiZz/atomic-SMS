@@ -83,6 +83,7 @@ final class Messages {
     }
     interface HistoryProgress { void accept(List<Item> items, boolean finished, String warning); }
     static void loadHistory(Context c, android.os.CancellationSignal signal, boolean partialSnapshots, HistoryProgress progress){
+        HistoryPublisher publisher=new HistoryPublisher(progress,partialSnapshots);
         List<Item> list=new ArrayList<>();
         Map<Integer,String> lines=new HashMap<>();
         Map<String,String> names=new HashMap<>();
@@ -98,13 +99,13 @@ final class Messages {
             if(x==null)throw new IllegalStateException("SMS query unavailable");
             while(x.moveToNext()){
                 signal.throwIfCanceled();Item m=new Item();m.id=number(x,"_id");m.date=number(x,"date");m.sub=integer(x,"sub_id",-1);m.type=integer(x,"type",1);m.delivery=integer(x,"status",-1);m.address=str(x,"address");m.body=str(x,"body");m.read=integer(x,"read",1)!=0;decorate(m,lines,names);list.add(m);
-                if(list.size()==100||list.size()%1000==0)publish(list,progress,partialSnapshots,false,"");
+                if(list.size()==100||list.size()%500==0)publisher.publish(list,false,"");
             }
         }
-        publish(list,progress,partialSnapshots,false,"");
+        publisher.publish(list,false,"");
         // Use the same Android PhoneLookup fallback as the chat header, once per number.
         Set<String> lookedUp=new HashSet<>();
-        resolveNames(c,list,lines,names,lookedUp,signal,partialSnapshots,progress);
+        resolveNames(c,list,lines,names,lookedUp,signal,publisher);
         int count=0;
         try(Cursor x=queryHistory(c,MMS,new String[]{"_id","date","sub_id","msg_box","m_type","read","sub"},new String[]{"_id","date","msg_box","m_type","read","sub"},signal)){
             if(x==null)throw new IllegalStateException("MMS query unavailable");
@@ -115,12 +116,12 @@ final class Messages {
                     if(p!=null)while(p.moveToNext()){signal.throwIfCanceled();String mime=str(p,"ct");Uri part=Uri.parse("content://mms/part/"+number(p,"_id"));if("text/plain".equals(mime)){String t=str(p,"text");if(!t.isEmpty())item.body+=(item.body.isEmpty()?"":"\n")+t;else item.parts.add(part);}else if(!"application/smil".equals(mime))item.parts.add(part);}
                 }catch(android.os.OperationCanceledException e){throw e;}catch(RuntimeException e){warning=Ui.t("Certaines pièces jointes MMS sont indisponibles","Some MMS attachments are unavailable");}
                 if(item.body.isEmpty())item.body=msg==130?Ui.t("MMS à télécharger","MMS pending download"):Ui.t("Pièce jointe MMS","MMS attachment");
-                decorate(item,lines,names);list.add(item);if(++count%50==0)publish(list,progress,partialSnapshots,false,warning);
+                decorate(item,lines,names);list.add(item);if(++count%10==0)publisher.publish(list,false,warning);
             }
         }catch(android.os.OperationCanceledException e){throw e;}catch(RuntimeException e){warning=Ui.t("SMS chargés ; lecture des MMS incomplète","SMS loaded; MMS reading incomplete");}
-        signal.throwIfCanceled();resolveNames(c,list,lines,names,lookedUp,signal,partialSnapshots,progress);publish(list,progress,partialSnapshots,true,warning);
+        signal.throwIfCanceled();resolveNames(c,list,lines,names,lookedUp,signal,publisher);publisher.publish(list,true,warning);
     }
-    private static void resolveNames(Context c,List<Item> list,Map<Integer,String> lines,Map<String,String> names,Set<String> lookedUp,android.os.CancellationSignal signal,boolean partialSnapshots,HistoryProgress progress){
+    private static void resolveNames(Context c,List<Item> list,Map<Integer,String> lines,Map<String,String> names,Set<String> lookedUp,android.os.CancellationSignal signal,HistoryPublisher publisher){
         if(c.checkSelfPermission(android.Manifest.permission.READ_CONTACTS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return;
         int completed=0;boolean changed=false;
         for(Item item:list){
@@ -129,14 +130,23 @@ final class Messages {
             try(Cursor x=c.getContentResolver().query(Uri.withAppendedPath(android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI,Uri.encode(item.address)),new String[]{android.provider.ContactsContract.PhoneLookup.DISPLAY_NAME},null,null,null,signal)){
                 if(x!=null&&x.moveToFirst()){String label=x.getString(0);if(label!=null&&!label.isEmpty()){names.put(key,label);changed=true;}}
             }catch(android.os.OperationCanceledException e){throw e;}catch(RuntimeException ignored){}
-            if(++completed%25==0&&changed){for(Item row:list)decorate(row,lines,names);publish(list,progress,partialSnapshots,false,"");changed=false;}
+            if(++completed%10==0)publisher.heartbeat();
         }
         for(Item item:list)decorate(item,lines,names);
-        if(changed)publish(list,progress,partialSnapshots,false,"");
+        if(changed)publisher.publish(list,false,"");
     }
     private static Item copyItem(Item m){Item n=new Item();n.id=m.id;n.date=m.date;n.sub=m.sub;n.type=m.type;n.delivery=m.delivery;n.address=m.address;n.body=m.body;n.name=m.name;n.line=m.line;n.mms=m.mms;n.read=m.read;n.identity=m.identity();n.parts.addAll(m.parts);return n;}
     private static void decorate(Item m,Map<Integer,String> lines,Map<String,String> names){m.name=names.getOrDefault(m.identity(),m.address.isEmpty()?"?":m.address);m.line=lines.getOrDefault(m.sub,m.sub<0?Ui.t("SIM inconnue","Unknown SIM"):"SIM ID "+m.sub);}
-    private static void publish(List<Item> list,HistoryProgress progress,boolean partialSnapshots,boolean finished,String warning){if(!finished&&!partialSnapshots){progress.accept(Collections.emptyList(),false,warning);return;}List<Item> snapshot=new ArrayList<>(list.size());for(Item item:list)snapshot.add(copyItem(item));snapshot.sort((a,b)->Long.compare(b.date,a.date));progress.accept(snapshot,finished,warning);}
+    private static final class HistoryPublisher {
+        final HistoryProgress progress;final boolean partial;final HistoryThrottle throttle=new HistoryThrottle();
+        HistoryPublisher(HistoryProgress progress,boolean partial){this.progress=progress;this.partial=partial;}
+        void heartbeat(){if(throttle.heartbeat(android.os.SystemClock.elapsedRealtime()))progress.accept(Collections.emptyList(),false,"");}
+        void publish(List<Item> list,boolean finished,String warning){
+            long now=android.os.SystemClock.elapsedRealtime();
+            if(!finished&&(!partial||list.isEmpty()||!throttle.snapshot(now))){heartbeat();return;}
+            List<Item> snapshot=new ArrayList<>(list.size());for(Item item:list)snapshot.add(copyItem(item));snapshot.sort((a,b)->Long.compare(b.date,a.date));progress.accept(snapshot,finished,warning);
+        }
+    }
     private static String historyAddress(Context c,long id,int box,android.os.CancellationSignal signal){
         List<String> numbers=new ArrayList<>();int wanted=box==1?137:151;
         try(Cursor x=c.getContentResolver().query(Uri.parse("content://mms/"+id+"/addr"),new String[]{"address","type"},null,null,null,signal)){
